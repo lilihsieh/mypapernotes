@@ -1047,6 +1047,7 @@ const Shelf = (() => {
   }
   return {
     init,
+    form,
     isHome,
     home,
     enterReader,

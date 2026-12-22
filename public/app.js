@@ -103,6 +103,7 @@ function save() {
 }
 async function startLibrary() {
   Shelf.init();
+  updateProfileTitle();
   aiLabel();
   let work;
   const loading = setTimeout(() => {
@@ -748,7 +749,7 @@ function outline() {
     ) +
     (db ? B("folder-plus", "管理資料夾", "Shelf.manageCurrent()") : "") +
     B("quote", "Cite paper", "cite()") +
-    B("settings-2", "Research focus", "project()");
+    B("settings-2", "Research focus", "profileSettings('topic')");
   nav.scrollTop = scroll;
   keepVisible(nav.querySelector("button.active"));
   $("#bottom").innerHTML =
@@ -1274,7 +1275,7 @@ function relation() {
     '<div class=project><div class="row spread"><b>' +
     I("link-2") +
     " Research focus</b>" +
-    B("pencil", "", "project()", "", "Edit") +
+    B("pencil", "", "profileSettings('topic')", "", "Edit") +
     '</div><div style="margin:7px 0">' +
     (topic ? E(topic) : "設定研究方向後，就能找出論文裡相關的段落。") +
     "</div>" +
@@ -1391,26 +1392,49 @@ function side(n = tab) {
   }
   $("#side").scrollTop = 0;
 }
-function project() {
-  modal(
-    "Research focus",
-    "輸入研究方向或英文關鍵字。啟用 AI 後，可分析這篇論文與研究方向的關聯。<textarea id=topic>" +
-      E(topic) +
-      "</textarea>" +
-      B("check", "Save", "saveTopic()", "green"),
-  );
+function updateProfileTitle() {
+  const name = readPreference("margin.profileName");
+  $(".profile-btn").title = name ? name + " · Profile 設定" : "Profile 設定";
 }
-function saveTopic() {
-  topic = $("#topic").value.trim();
-  savePreference("topic", topic);
-  if (Shelf.isHome()) {
-    d.close();
-    return toast("已儲存研究方向。");
-  }
-  side();
-  d.close();
-  if (hidden("right")) toggle("right");
-  $("#side").scrollTop = $("#side").scrollHeight;
+function profileSettings(section = "profile") {
+  const focusOnly = section === "topic";
+  const form = Shelf.form(
+    focusOnly ? "研究方向" : "Profile 設定",
+    (focusOnly
+      ? ""
+      : '<label class="shelf-field">顯示名稱<input name="profileName" maxlength="40" placeholder="輸入暱稱" value="' +
+        E(readPreference("margin.profileName")) +
+        '"></label>') +
+      '<label class="describe-label">研究方向<textarea name="topic" aria-describedby="topicHelp" placeholder="輸入研究方向或英文關鍵字">' +
+      E(topic) +
+      '</textarea></label><small class="describe-help" id="topicHelp">啟用 AI 後，可分析論文與研究方向的關聯。</small>',
+    "儲存",
+    ({ elements }) => {
+      if (!focusOnly) {
+        const name = elements.profileName.value.trim();
+        savePreference("margin.profileName", name);
+        if (readPreference("margin.profileName") !== name)
+          throw Error("無法儲存顯示名稱，請檢查瀏覽器的儲存空間與權限。");
+        updateProfileTitle();
+      }
+      const nextTopic = elements.topic.value.trim();
+      const changed = nextTopic !== topic;
+      if (changed) {
+        savePreference("topic", nextTopic);
+        if (readPreference("topic") !== nextTopic)
+          throw Error("無法儲存研究方向，請檢查瀏覽器的儲存空間與權限。");
+        topic = nextTopic;
+      }
+      d.close();
+      if (!Shelf.isHome() && (focusOnly || changed)) {
+        side();
+        if (hidden("right")) toggle("right");
+        $("#side").scrollTop = $("#side").scrollHeight;
+      }
+      toast(focusOnly ? "已儲存研究方向。" : "已儲存 Profile 設定。");
+    },
+  );
+  (form.elements.profileName || form.elements.topic).focus();
 }
 const glossary = [
   [

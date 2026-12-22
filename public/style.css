@@ -104,14 +104,23 @@ button.logo {
 header .green {
   margin-left: auto;
 }
-.avatar {
-  background: #e5eee9;
-  border: 1px solid #d6e2db;
-  border-radius: 50%;
-  width: 35px;
-  height: 35px;
-  color: #255442;
-  font-weight: bold;
+.profile-btn {
+  flex: none;
+  padding: 9px 12px;
+  color: var(--g);
+  background: #ebf5ef;
+  font-weight: 600;
+}
+.profile-btn:hover {
+  background: #dfede6;
+}
+@media (max-width: 740px) {
+  body:not(.at-library) .profile-btn span {
+    display: none;
+  }
+  body:not(.at-library) .profile-btn {
+    padding: 9px;
+  }
 }
 main {
   height: calc(100dvh - 66px);
@@ -585,8 +594,9 @@ article:has(canvas) {
   #tools input {
     width: 30px;
   }
-  header .avatar {
-    display: none;
+  header button[data-i="upload"] {
+    font-size: 0;
+    gap: 0;
   }
 }
 header .green {
@@ -841,9 +851,6 @@ h2 .tag {
   white-space: pre-line;
 }
 @media (max-width: 620px) {
-  header .avatar {
-    display: none;
-  }
   header .logo {
     font-size: 22px;
   }

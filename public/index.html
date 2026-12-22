@@ -57,16 +57,30 @@
         class="green reader-only"
         onclick="upload.click()"
         data-i="upload"
+        aria-label="Import PDF"
+        title="Import PDF"
       >
         Import PDF</button
       ><span class="home-only shelf-divider"></span
       ><button
-        class="avatar"
-        onclick="project()"
-        title="研究方向"
-        aria-label="研究方向"
+        class="profile-btn"
+        onclick="profileSettings()"
+        title="Profile 設定"
+        aria-label="Profile 設定"
+        aria-haspopup="dialog"
       >
-        M
+        <svg
+          class="lucide"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="7.5" r="4" />
+          <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
+        </svg>
+        <span>Profile 設定</span>
       </button>
     </header>
     <div id="shelf" role="main" aria-labelledby="shelfTitle" aria-busy="true">
