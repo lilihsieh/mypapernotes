@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><link rel="icon" href="/favicon.svg" /><link
+    rel="manifest"
+    href="/manifest.webmanifest"
+  /><meta name="theme-color" content="#14634d" /><link
+    rel="apple-touch-icon"
+    href="/icon-192.png"
+  /><title>Margin — Research Reader</title
+  ><link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="shelf.css?v=13" />
+  <body class="at-library">
+    <header>
+      <button
+        class="logo"
+        onclick="library()"
+        aria-label="Margin 首頁"
+        title="回到論文庫"
+      >
+        <svg width="32" height="32" viewBox="0 0 34 34">
+          <path
+            fill="#145c49"
+            d="M2 6Q12 6 16 12V31Q10 26 2 26ZM18 12Q24 6 32 6V26Q24 26 18 31Z"
+          />
+          <path fill="#6fb59a" d="M17 10Q17 2 27 1Q25 8 17 10" /></svg
+        >Margin
+      </button>
+      <label class="shelf-search home-only">
+        <i data-i="search"></i>
+        <input
+          type="search"
+          id="shelfSearch"
+          aria-label="搜尋論文、作者、註記或資料夾"
+          placeholder="搜尋論文、作者、註記或資料夾"
+          autocomplete="off"
+        />
+        <kbd aria-hidden="true">/</kbd>
+      </label>
+      <span class="divider reader-only"></span>
+      <button
+        class="reader-only"
+        onclick="library()"
+        data-i="library"
+        title="回到論文庫"
+        aria-label="回到論文庫"
+      >
+        Library
+      </button>
+      <i class="reader-only" data-i="chevron-right"></i
+      ><span class="reader-only" id="crumb"></span>
+      <button id="enableAI" class="ai-btn" onclick="settingsAI()">
+        連接 Gemini</button
+      ><button
+        class="green reader-only"
+        onclick="upload.click()"
+        data-i="upload"
+      >
+        Import PDF</button
+      ><span class="home-only shelf-divider"></span
+      ><button
+        class="avatar"
+        onclick="project()"
+        title="研究方向"
+        aria-label="研究方向"
+      >
+        M
+      </button>
+    </header>
+    <div id="shelf" role="main" aria-labelledby="shelfTitle" aria-busy="true">
+      <div class="shelf-top">
+        <h1 id="shelfTitle" tabindex="-1">My Library</h1>
+        <div class="shelf-actions">
+          <button
+            id="librarySettings"
+            class="shelf-outline"
+            data-i="settings-2"
+            title="備份、還原與離線設定"
+          >
+            書庫設定
+          </button>
+          <button
+            id="newFolder"
+            class="shelf-outline"
+            data-i="folder-plus"
+            disabled
+          >
+            新增資料夾
+          </button>
+          <button id="importPaper" class="green" data-i="upload" disabled>
+            匯入 PDF
+          </button>
+        </div>
+      </div>
+      <div id="folderGrid" aria-label="資料夾" role="group"></div>
+      <div id="shelfFilters" class="shelf-filters" hidden>
+        <div id="shelfTabs" role="group" aria-label="顯示論文"></div>
+        <div class="shelf-controls">
+          <button
+            hidden
+            type="button"
+            id="folderAdd"
+            data-do="existing"
+            data-i="plus"
+          >
+            加入現有論文
+          </button>
+          <button
+            id="comparePapers"
+            data-i="files"
+            title="比較目前清單中的論文"
+          >
+            比較論文
+          </button>
+          <label class="shelf-sort">
+            <select id="shelfSort" aria-label="論文排序">
+              <option value="recent">最近閱讀</option>
+              <option value="added">最近匯入</option>
+              <option value="title">標題排序</option></select
+            ><i data-i="chevron-down"></i>
+          </label>
+        </div>
+      </div>
+      <div
+        id="shelfFeedback"
+        class="sr-shelf"
+        role="status"
+        aria-live="polite"
+      ></div>
+      <div id="shelfRows"><div class="shelf-wait">正在載入論文庫…</div></div>
+      <div id="previousNotes" hidden></div>
+      <div id="shelfDrop" hidden>
+        <i data-i="cloud-upload"></i><span>放開以匯入 PDF</span>
+      </div>
+    </div>
+    <main id="reader">
+      <aside>
+        <div class="bar">
+          <b>Outline</b
+          ><button
+            onclick="toggle('left')"
+            data-i="panel-left"
+            title="Hide outline"
+          ></button>
+        </div>
+        <nav aria-label="論文大綱"></nav>
+        <div id="bottom"></div>
+      </aside>
+      <section>
+        <div class="bar" id="tools"></div>
+        <div id="scroll"><article></article></div>
+        <div id="readPlayer" role="region" aria-label="段落朗讀" hidden>
+          <button
+            type="button"
+            id="readToggle"
+            onclick="speaker.toggle()"
+            aria-label="暫停朗讀"
+          ></button>
+          <div class="read-overview">
+            <div class="row spread">
+              <span id="readStatus" role="status"></span
+              ><span id="readProgress">0%</span>
+            </div>
+            <div
+              id="readTrack"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <span id="readFill"></span>
+            </div>
+          </div>
+          <label class="read-rate"
+            ><select
+              id="readRate"
+              aria-label="朗讀速度"
+              title="朗讀速度"
+              onchange="changeSpeechRate(this.value)"
+            ></select
+            ><i data-i="chevron-down"></i
+          ></label>
+          <button
+            type="button"
+            onclick="speaker.stop()"
+            data-i="x"
+            title="停止朗讀"
+            aria-label="停止朗讀"
+          ></button>
+        </div>
+      </section>
+      <aside id="right">
+        <div class="bar" id="tabs"></div>
+        <div id="side"></div>
+      </aside>
+    </main>
+    <input hidden type="file" accept="application/pdf,.pdf" id="upload" />
+    <input
+      hidden
+      type="file"
+      accept=".marginbackup,application/octet-stream"
+      id="backupInput"
+    />
+    <dialog></dialog>
+    <div id="pop" role="group" aria-label="畫線與筆記" hidden></div>
+    <div id="paperTasks" aria-live="polite"></div>
+    <div id="toast" hidden></div>
+    <script src="icons.js"></script>
+    <script src="shelf-icons.js?v=13"></script>
+    <script src="catalog.js?v=13"></script>
+    <script src="shelf.js?v=13"></script>
+    <script src="evidence.js?v=13"></script>
+    <script src="gemini.js?v=13"></script>
+    <script src="translation.js?v=13"></script>
+    <script src="assistant.js?v=13"></script>
+    <script src="outline.js?v=13"></script>
+    <script src="annotations.js?v=13"></script>
+    <script src="flow.js?v=13"></script>
+    <script src="speech.js?v=13"></script>
+    <script src="app.js?v=13"></script>
+    <script src="backup.js?v=13"></script>
+    <script src="library-tools.js?v=13"></script>
+  </body>
+</html>

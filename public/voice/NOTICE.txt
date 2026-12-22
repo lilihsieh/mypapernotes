@@ -1,0 +1,17 @@
+Margin optional offline speech worker
+Copyright eSpeak NG contributors and the Echogarden project.
+Licensed under the GNU General Public License, version 3. See COPYING.txt.
+
+Derived from @echogarden/espeak-ng-emscripten 0.3.5.
+Source and original build instructions
+https://github.com/echogarden-project/espeak-ng/tree/fork
+https://github.com/echogarden-project/espeak-ng-emscripten
+https://registry.npmjs.org/@echogarden/espeak-ng-emscripten/-/espeak-ng-emscripten-0.3.5.tgz
+See upstream.txt for the upstream build recipe.
+
+Changes made on 2026-12-22 for Margin
+The packaged data and the matching Emscripten file manifest retain only
+English and Mandarin and the base phoneme tables. The data uses gzip.
+The unminified pack script is provided in build.txt. worker.mjs contains
+the source of the standalone worker and uses the same licence.
+This component comes with no warranty.

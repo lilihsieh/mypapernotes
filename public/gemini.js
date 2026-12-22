@@ -1,0 +1,531 @@
+// Only a short-lived, server-encrypted session belongs in this tab.
+// The original key never enters the document database or localStorage.
+const Gemini = (() => {
+  const id = "margin.gemini.session.1";
+  const errors = {
+    LOGIN: "請重新開啟 Margin，再連接 Gemini。",
+    CONFIG: "網站尚未設定 Gemini 連線。請在部署設定中確認 MARGIN_SESSION_SECRET。",
+    INPUT: "請檢查輸入的文字或縮短選取範圍。",
+    ORIGIN: "請直接從 Margin 的原始網址開啟網站，再試一次。",
+    FREE: "請先確認專案是 Free tier，且沒有綁定帳單。",
+    KEY_FORMAT:
+      "請從 Google AI Studio 複製完整的 API Key，確認沒有省略號或星號。",
+    KEY: "Google 判定這把金鑰無效。請從 AI Studio 的 API Keys 複製有效的完整金鑰。",
+    ACTIVATING: "Google 尚未接受金鑰。剛建立的金鑰請等約 1 分鐘再試。",
+    VERIFY:
+      "請到 AI Studio 的 Projects，選取金鑰所屬的專案，點 Verify project 完成驗證後再試。",
+    FREE_UNAVAILABLE:
+      "Google 未開放此專案使用免費額度。請查看 Projects 的方案狀態，先不要開通付費。",
+    RESTRICTIONS:
+      "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許由伺服器呼叫 Gemini API。",
+    API_DISABLED:
+      "此專案尚未啟用 Gemini API。請至 AI Studio 檢查專案與 API 權限。",
+    BILLING:
+      "Google 要求處理帳單設定。為了維持免費使用，請停止設定並檢查專案方案。",
+    LOCATION: "Google 回報此連線所在區域不支援 Gemini API。",
+    DENIED:
+      "Google 拒絕存取。請在 AI Studio 的 Projects 檢查專案狀態與使用權限。",
+    MODEL: "目前無法使用 Gemini 3.1 Flash-Lite，已停止請求。",
+    EXPIRED: "連線已失效，請重新連接 Gemini。",
+    BAD_REQUEST:
+      "Gemini 未接受這次請求。請確認專案可用免費方案，或縮短選取的內容。",
+    QUOTA:
+      "已達 Gemini 用量或速度限制。已暫停自動分析，不會切換付費方案。請查詢 Google AI Studio 的使用量，稍後再手動重試。",
+    BLOCKED: "Gemini 沒有提供這次的回答，請核對原文。",
+    FORMAT: "Gemini 未提供可核對的答案，原有資料已保留。",
+    TRUNCATED: "回答未完整產生，請縮短段落或分開提問。",
+    BROWSER: "瀏覽器無法連上 Margin。請檢查網路，再用新分頁開啟網站。",
+    NETWORK: "Margin 未能連上 Google。請稍後重試，不必更換金鑰。",
+    TIMEOUT: "Google 回應逾時，請稍後重試。",
+    REDIRECT: "Google 的回應要求轉址。Margin 已停止請求，沒有轉送金鑰。",
+    BUSY: "Gemini 服務目前忙碌，請稍後重試。原本的連線仍有效。",
+    GOOGLE_SERVER: "Google 服務發生錯誤，請稍後再試。無須重新連接。",
+    GOOGLE: "Google 未接受這次請求，請稍後再試。",
+    RESPONSE: "Google 傳回的格式無法讀取，請稍後重試。",
+    SESSION: "Margin 未能建立加密連線。請重新整理網頁後再試。",
+    UPSTREAM: "Margin 未收到預期的回應。請重新整理後再連接。",
+  };
+  let auth = null,
+    paused = false;
+  try {
+    auth = JSON.parse(sessionStorage.getItem(id));
+    paused = sessionStorage.getItem(id + ".pause") === "yes";
+  } catch {}
+  function active() {
+    return Boolean(auth?.session && auth.expires > Date.now());
+  }
+  function pause(flag) {
+    paused = flag;
+    try {
+      sessionStorage.setItem(id + ".pause", flag ? "yes" : "no");
+    } catch {}
+  }
+  function forget() {
+    auth = null;
+    pause(false);
+    try {
+      sessionStorage.removeItem(id);
+    } catch {}
+  }
+  function failure(code) {
+    if (typeof code !== "string" || !Object.hasOwn(errors, code))
+      code = "UPSTREAM";
+    const e = new Error("[" + code + "] " + errors[code]);
+    e.code = code;
+    return e;
+  }
+  async function readStream(response, progress, signal) {
+    const reader = response.body.getReader(),
+      decoder = new TextDecoder();
+    let rest = "",
+      result = null;
+    try {
+      while (true) {
+        signal.throwIfAborted();
+        const { done, value } = await reader.read();
+        rest += decoder.decode(value, { stream: !done });
+        const lines = rest.split("\n");
+        rest = done ? "" : lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const row = JSON.parse(line);
+          if (Number.isInteger(row.progress)) progress?.(row.progress);
+          else result = row;
+        }
+        if (done) break;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return result || { error: "RESPONSE" };
+  }
+  async function request(data, signal, progress) {
+    if (data.action !== "connect") {
+      if (!active()) {
+        forget();
+        throw failure("EXPIRED");
+      }
+      data.session = auth.session;
+    }
+    let response;
+    try {
+      response = await fetch("/api/gemini", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "manual",
+        referrerPolicy: "strict-origin-when-cross-origin",
+        signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw failure("BROWSER");
+    }
+    if (
+      response.type === "opaqueredirect" ||
+      response.redirected ||
+      (response.status >= 300 && response.status < 400)
+    ) {
+      forget();
+      throw failure("LOGIN");
+    }
+    let result;
+    try {
+      result = response.headers
+        .get("content-type")
+        ?.includes("application/x-ndjson")
+        ? await readStream(response, progress, signal)
+        : await response.json();
+    } catch {
+      if (signal.aborted) throw signal.reason;
+      if (
+        [401, 403].includes(response.status) ||
+        (response.ok &&
+          response.headers.get("content-type")?.includes("text/html"))
+      ) {
+        forget();
+        throw failure("LOGIN");
+      }
+      if ([408, 504, 524].includes(response.status)) throw failure("TIMEOUT");
+      if (response.status === 429) {
+        pause(true);
+        throw failure("QUOTA");
+      }
+      if (response.status === 503) throw failure("BUSY");
+      if (response.status >= 500) throw failure("GOOGLE_SERVER");
+      if (
+        data.stream &&
+        response.headers.get("content-type")?.includes("application/x-ndjson")
+      )
+        throw failure("RESPONSE");
+      throw failure("UPSTREAM");
+    }
+    if (!result || typeof result !== "object") throw failure("UPSTREAM");
+    if (!response.ok || result.error) {
+      if (["LOGIN", "EXPIRED", "KEY"].includes(result.error)) forget();
+      if (result.error === "QUOTA") pause(true);
+      throw failure(result.error);
+    }
+    if (paused && data.action !== "connect") pause(false);
+    return result;
+  }
+  async function connect(key, confirmFree, signal) {
+    if (!confirmFree) throw failure("FREE");
+    key = key
+      .trim()
+      .replace(/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*/i, "")
+      .replace(/^(['"])(.*)\1$/, "$2")
+      .trim();
+    if (!/^[A-Za-z0-9_.-]{20,512}$/.test(key) || key.includes("..."))
+      throw failure("KEY_FORMAT");
+    const result = await request(
+      { action: "connect", key, confirmFree: true },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.session || !(result.expires > Date.now()))
+      throw failure("EXPIRED");
+    auth = { session: result.session, expires: result.expires };
+    pause(false);
+    try {
+      sessionStorage.setItem(id, JSON.stringify(auth));
+    } catch {}
+  }
+  function examples(paper, keys) {
+    const byField = keys.map((field) =>
+      Evidence.pick(paper, { field, count: 7 }),
+    );
+    let parts = [];
+    for (let n = 0; n < 7; n++)
+      for (let list of byField) if (list[n]) parts.push(list[n]);
+    for (let i = 0; i < Math.min(paper.parts.length, 2); i++) {
+      for (const range of Evidence.bodyRanges(paper, i, 900))
+        parts.push({ i, ...range });
+    }
+    return unique(parts);
+  }
+  function unique(parts) {
+    const kept = [];
+    let length = 0;
+    for (let p of parts) {
+      if (!p.t.trim() || kept.some((x) => p.i === x.i && p.s === x.s)) continue;
+      if (length + p.t.length > 32000 || kept.length >= 65) break;
+      kept.push(p);
+      length += p.t.length;
+    }
+    if (!kept.length) throw Error("未取得可讀文字，請先辨識掃描頁。");
+    return kept;
+  }
+  function answer(row, refs) {
+    if (!row?.text || !Array.isArray(row.sources)) throw failure("FORMAT");
+    const cited = row.sources.map((i) => refs[i]).filter(Boolean);
+    return {
+      text: row.text,
+      refs: cited,
+      generated: !!cited.length,
+      provider: "gemini",
+    };
+  }
+  function retryDelay(signal) {
+    return new Promise((resolve, reject) => {
+      const stop = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      const timer = setTimeout(
+        () => {
+          signal.removeEventListener("abort", stop);
+          resolve();
+        },
+        1600 + Math.random() * 400,
+      );
+      signal.addEventListener("abort", stop, { once: true });
+    });
+  }
+  async function research(paper, keys, signal, progress) {
+    const refs = examples(paper, keys);
+    const data = {
+      action: "card",
+      fields: keys,
+      excerpts: refs.map((r) => r.t),
+    };
+    if (progress && typeof ReadableStream !== "undefined") data.stream = true;
+    let result,
+      completed = 0;
+    const tick = (n) => {
+      if (n <= completed || n >= keys.length || signal.aborted) return;
+      completed = n;
+      progress?.(n, "reading");
+    };
+    try {
+      progress?.(0, "waiting");
+      result = await request(data, signal, tick);
+    } catch (error) {
+      // At most one retry before the first field. Never retry rejected credentials,
+      // quota, invalid requests, or a cancellation. Stick with the selected model.
+      if (
+        !progress ||
+        signal.aborted ||
+        completed ||
+        !["BUSY", "GOOGLE_SERVER", "TIMEOUT"].includes(error.code)
+      )
+        throw error;
+      progress(0, "retrying");
+      await retryDelay(signal);
+      signal.throwIfAborted();
+      progress(0, "retry");
+      result = await request(data, signal, tick);
+    }
+    signal.throwIfAborted();
+    return Object.fromEntries(
+      keys.map((k) => [
+        k,
+        answer(
+          result.fields?.find((r) => r.field === k),
+          refs,
+        ),
+      ]),
+    );
+  }
+  async function respond(kind, settings, parts, signal) {
+    const refs = unique(parts);
+    const result = await request(
+      { action: kind, ...settings, excerpts: refs.map((r) => r.t) },
+      signal,
+    );
+    return answer(result, refs);
+  }
+  async function translate(text, signal, progress) {
+    signal.throwIfAborted();
+    // The server handles an idle upstream. This extra ceiling covers a lost
+    // browser connection, including a proxy that never closes its response.
+    const ctrl = new AbortController();
+    const cancel = () => ctrl.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const deadline = setTimeout(cancel, 165000);
+    try {
+      const result = await request(
+        { action: "translate", text, stream: true },
+        ctrl.signal,
+        progress,
+      );
+      signal.throwIfAborted();
+      if (ctrl.signal.aborted) throw failure("TIMEOUT");
+      if (typeof result.text !== "string" || !result.text.trim())
+        throw failure("FORMAT");
+      return result.text;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (ctrl.signal.aborted) throw failure("TIMEOUT");
+      throw error;
+    } finally {
+      clearTimeout(deadline);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  return {
+    connect,
+    active,
+    forget,
+    respond,
+    research,
+    translate,
+    retryDelay,
+    paused: () => paused,
+    expires: () => auth?.expires,
+  };
+})();
+
+function readPreference(name, scope = "localStorage") {
+  try {
+    return window[scope].getItem(name);
+  } catch {
+    return null;
+  }
+}
+function savePreference(name, value) {
+  try {
+    window.localStorage.setItem(name, value);
+  } catch {}
+}
+
+function aiActions() {
+  const error = aiSetupError
+    ? '<div class="ai-alert" role="alert">' + E(aiSetupError) + "</div>"
+    : "";
+  if (aiEnabled)
+    return (
+      error +
+      (Shelf.isHome()
+        ? ""
+        : B(
+            "sparkles",
+            "分析目前論文",
+            "d.close();analyzePaper(true)",
+            "green",
+          )) +
+      B("x", "中斷連線", "disableAI()", "outline")
+    );
+  return error + B("link-2", "驗證並連接 Gemini", "activateAI()", "green");
+}
+function settingsAI(pending = null) {
+  try {
+    sessionStorage.setItem("margin.seenSetup", "yes");
+  } catch {}
+  aiPending = pending;
+  aiSetupError = "";
+  if (!Gemini.active()) aiEnabled = false;
+  const usage =
+    '<a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/rate-limit">查看額度 ' +
+    I("arrow-up-right") +
+    "</a>";
+  const toggle =
+    '<div class="ai-option"><div><b>自動整理研究卡</b><small>連接後，為目前及之後開啟的未分析論文傳送節錄。一次整理七個欄位，服務忙碌或逾時時最多重試一次。</small></div><input aria-label="自動整理研究卡" type=checkbox role=switch ' +
+    (aiAuto ? "checked" : "") +
+    ' onchange="aiAuto=this.checked;savePreference(&quot;margin.geminiAuto&quot;,aiAuto?&quot;on&quot;:&quot;off&quot;)"></div>';
+  const intro =
+    '<div class="ai-intro"><div class="row spread"><b>' +
+    I("sparkles") +
+    " Gemini 3.1 Flash-Lite</b><span class=tag>" +
+    (aiEnabled ? "已連接" : "Free tier") +
+    "</span></div>透過 Margin 將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
+  const form = aiEnabled
+    ? '<div class="row spread gem-links"><small>本分頁連線至 ' +
+      new Date(Gemini.expires()).toLocaleString("zh-TW", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }) +
+      "</small>" +
+      usage +
+      "</div>"
+    : '<div class="row spread gem-links"><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/apikey">取得 API Key ' +
+      I("arrow-up-right") +
+      '</a><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/projects">檢查專案 ' +
+      I("arrow-up-right") +
+      "</a>" +
+      usage +
+      "</div>" +
+      '<label class="gem-input">Gemini API Key<input type=password maxlength="512" id="gemKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="貼上 Free tier 專案的金鑰"></label>' +
+      "<small>只使用未綁定帳單的免費專案。Margin 無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。</small>" +
+      '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。</span></label>';
+  modal(
+    "Gemini 設定",
+    intro +
+      form +
+      toggle +
+      "<div id=setupActions>" +
+      (aiJob ? aiActivity() : aiActions()) +
+      '</div><small class=gem-note>金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。請勿提交機密或個人資料。<a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer" target="_blank">Google 條款</a></small><div id="oldCache"></div>',
+  );
+  d.className = "gemini-settings";
+  const input = $("#gemKey");
+  d.addEventListener(
+    "close",
+    () => {
+      if (input) input.value = "";
+      if (aiJob?.kind === "setup") stopAI();
+      aiPending = null;
+    },
+    { once: true },
+  );
+  oldModelCache(false);
+  if (!aiEnabled)
+    $("#gemKey").onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) activateAI();
+    };
+}
+async function oldModelCache(remove) {
+  if (remove && !confirm("只移除舊版 Qwen 模型？論文和筆記會保留。")) return;
+  const work = remove && localTask("cache", "清除舊版模型快取", d);
+  const cache = "margin-qwen3-v1",
+    filename =
+      "margin-ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a.gguf";
+  let found = false;
+  try {
+    const root = await navigator.storage.getDirectory();
+    const file = await root.getFileHandle(filename);
+    if (remove) await root.removeEntry(filename);
+    else found = (await file.getFile()).size > 0;
+  } catch (e) {
+    if (remove && e.name !== "NotFoundError") {
+      work.stop();
+      return toast("無法移除舊版快取，請檢查儲存權限。");
+    }
+  }
+  try {
+    if (remove) {
+      work.step("清理瀏覽器快取", 0.65);
+      await caches.delete(cache);
+    } else found = found || !!(await (await caches.keys()).includes(cache));
+  } catch {
+    if (remove) {
+      work.stop();
+      return toast("無法清理瀏覽器快取。");
+    }
+  }
+  if ($("#oldCache"))
+    $("#oldCache").innerHTML = found
+      ? B("trash-2", "移除舊版 Qwen 模型快取", "oldModelCache(true)", "muted")
+      : "";
+  if (remove) work.done("已移除舊版模型快取");
+}
+function disableAI() {
+  if (aiJob) return toast("請先停止目前的工作。");
+  Gemini.forget();
+  aiEnabled = false;
+  aiPending = null;
+  aiError = "";
+  aiSetupError = "";
+  d.close();
+  aiLabel();
+  if (doc && !Shelf.isHome()) {
+    side();
+    if (!mode && !raw) draw();
+  }
+  toast("已中斷 Gemini 連線。");
+}
+async function activateAI() {
+  if (aiJob || !$("#gemKey")) return;
+  const pending = aiPending,
+    field = $("#gemKey");
+  if (!field.value.trim()) {
+    field.focus();
+    aiSetupError = "請填入 Google AI Studio 的 API Key。";
+    aiUpdate();
+    return;
+  }
+  if (!$("#freeCheck").checked) {
+    aiSetupError = "請先確認免費專案和資料傳送選項。";
+    aiUpdate();
+    return;
+  }
+  let key = field.value.trim();
+  field.disabled = true;
+  const ok = await aiRun(
+    "setup",
+    async (job) => {
+      aiProgress("驗證金鑰與模型權限…", 0.15, true);
+      await Gemini.connect(key, true, job.signal);
+      aiEnabled = true;
+    },
+    false,
+  );
+  key = "";
+  field.disabled = false;
+  if (!d.open || !field.isConnected || ok) field.value = "";
+  if (!ok || !d.open || !field.isConnected) {
+    if (d.open && field.isConnected && aiSetupError)
+      $("#setupActions")?.scrollIntoView({ block: "nearest" });
+    return;
+  }
+  if (doc && !Shelf.isHome() && !mode && !raw) draw();
+  aiPending = null;
+  if ($("#setupActions")) d.close();
+  toast("已連接 Gemini 3.1 Flash-Lite。");
+  if (typeof pending === "function") pending();
+  else if (!Shelf.isHome()) autoPaper();
+}

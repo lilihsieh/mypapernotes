@@ -1,0 +1,30 @@
+# Environment variables and secrets
+.env*
+*.env
+.dev.vars*
+*.key
+*.pem
+!.env.example
+!.dev.vars.example
+
+# Private files and backups
+*.marginbackup
+*.marginbackup.*
+*.[Pp][Dd][Ff]
+*.zip
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+
+# Cloudflare
+.wrangler/
+
+# System files
+.DS_Store
+
+# Logs
+*.log
