@@ -66,12 +66,12 @@ const LibraryTools = (() => {
     }
   }
   function view() {
-    if (!db) return toast("請等書庫載入完成。");
+    if (!db) return toast("請等論文載入完成。");
     modal(
-      "書庫設定",
+      "備份與設定",
       '<div class="library-settings"><section><h4>備份與移轉</h4><p>將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。</p><div class="library-settings-actions"><button class="green" id="backupLibrary">' +
         I("download") +
-        '匯出整個書庫</button><button class="shelf-outline" id="restoreLibrary">' +
+        '匯出所有論文和筆記</button><button class="shelf-outline" id="restoreLibrary">' +
         I("upload") +
         '還原備份</button></div><small>還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。</small><p id="backupWarning" role="status"></p></section><section><h4>儲存空間</h4><p id="storageStatus">正在檢查…</p><button class="shelf-outline" id="persistLibrary">要求持久化儲存</button><small>即使取得持久化儲存，仍建議定期備份。</small></section><section><h4>離線閱讀與安裝</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
         I("monitor") +
@@ -112,7 +112,7 @@ const LibraryTools = (() => {
   async function exportAll() {
     if (working) return;
     working = true;
-    const work = localTask("backup", "讀取書庫", d);
+    const work = localTask("backup", "讀取論文和筆記", d);
     try {
       const data = await MarginBackup.snapshot(db);
       work.step("建立備份檔", 0.6);
@@ -134,7 +134,7 @@ const LibraryTools = (() => {
       const missing = data.docs.filter(
         (p) => !(p.file instanceof Blob) || !p.file.size,
       ).length;
-      work.done("書庫備份已建立");
+      work.done("備份已建立");
       if (missing) {
         const note = $("#backupWarning");
         if (note)
@@ -160,7 +160,7 @@ const LibraryTools = (() => {
       work.done("備份檢查完成");
       if (d.open) d.close();
       modal(
-        "還原書庫",
+        "還原備份",
         "<p>備份內有 <strong>" +
           pending.docs.length +
           " 篇論文</strong>、" +
@@ -169,7 +169,7 @@ const LibraryTools = (() => {
           (pending.docs.some((p) => !p.file)
             ? "<p>部分舊資料沒有 PDF 原檔，會保留文字及筆記。</p>"
             : "") +
-          '<p>會匯入所有內容，保留現有書庫。重複 ID 的論文會另存一份，重名資料夾會加上編號。</p><div class="shelf-dialog-actions"><button id="cancelRestore">取消</button><button class="green" id="confirmRestore">合併並還原</button></div>',
+          '<p>會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。</p><div class="shelf-dialog-actions"><button id="cancelRestore">取消</button><button class="green" id="confirmRestore">合併並還原</button></div>',
       );
       d.className = "shelf-dialog";
       $("#cancelRestore").onclick = () => {
@@ -203,7 +203,7 @@ const LibraryTools = (() => {
         toast("還原完成。重新整理後套用備份的閱讀設定。");
     } catch (e) {
       work.stop();
-      toast("還原失敗，原有書庫未被覆蓋。請確認可用空間。");
+      toast("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。");
     } finally {
       working = false;
     }

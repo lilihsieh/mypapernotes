@@ -90,7 +90,7 @@ const Shelf = (() => {
   }
   function problem(error) {
     const note = d.open && d.querySelector(".shelf-error");
-    const text = error?.message || "無法更新書庫，請稍後重試。";
+    const text = error?.message || "無法更新論文清單，請稍後重試。";
     if (note) note.textContent = text;
     else toast(text);
   }
@@ -634,7 +634,7 @@ const Shelf = (() => {
       async () => {
         await Catalog.removeFolder(db, f.id);
         if (state.folder === f.id) imported(0);
-        await complete("已刪除資料夾，論文仍保留在書庫。");
+        await complete("已刪除資料夾，論文仍會保留。");
       },
       { danger: true },
     );
@@ -696,7 +696,7 @@ const Shelf = (() => {
         "</div>" +
         '<label class="describe-label">這篇論文在研究什麼？' +
         '<textarea name="about" aria-label="內容註記" placeholder="用自己的話記下主題、研究方法或想引用的發現…" rows="5"></textarea></label>' +
-        '<small class="describe-help">會顯示在書庫和閱讀頁，也可以用關鍵字搜尋。</small>',
+        '<small class="describe-help">會顯示在首頁和閱讀頁，也可以用關鍵字搜尋。</small>',
       "儲存註記",
       async (form) => {
         const text = form.elements.about.value.trim();
@@ -741,7 +741,7 @@ const Shelf = (() => {
       '<div class="assign-title">' +
         E(p.title) +
         "</div>" +
-        '<div class="delete-text">這篇論文會從書庫和所有資料夾中移除，內容註記、段落筆記、畫線、譯文、書籤及 AI 紀錄也會一起刪除，無法復原。</div><small>電腦或手機裡的原始 PDF 會保留。</small>',
+        '<div class="delete-text">這篇論文會從「我的論文」和所有資料夾中移除，內容註記、段落筆記、畫線、譯文、書籤及 AI 紀錄也會一起刪除，無法復原。</div><small>電腦或手機裡的原始 PDF 會保留。</small>',
       "刪除論文",
       async () => {
         if (doc?.id === id) {
@@ -823,7 +823,7 @@ const Shelf = (() => {
       await refresh();
       if (isHome() || doc !== paper) return;
       if (!papers.some((p) => p.id === doc.id))
-        return toast("這篇論文已經不在書庫。");
+        return toast("找不到這篇論文，可能已經刪除。");
       assign(doc.id);
     } catch (e) {
       problem(e);

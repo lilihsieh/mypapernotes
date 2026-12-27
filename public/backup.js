@@ -20,7 +20,7 @@ const MarginBackup = (() => {
     new Promise((ok, no) => {
       tx.oncomplete = ok;
       tx.onabort = () =>
-        no(tx.error || Error("還原已取消，原有書庫保持不變。"));
+        no(tx.error || Error("還原已取消，原有的論文和筆記保持不變。"));
       tx.onerror = () => {};
     });
   const validId = (id) => Number.isSafeInteger(id) && id > 0;

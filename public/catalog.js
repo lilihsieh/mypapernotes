@@ -164,7 +164,7 @@ const Catalog = (() => {
       (store, out, fail) => {
         store("summaries").getKey(id).onsuccess = (e) => {
           if (!id || e.target.result === undefined)
-            return fail("這篇論文已從書庫移除。");
+            return fail("這篇論文已經刪除。");
           const entries = store("descriptions");
           entries.get(id).onsuccess = (e) => {
             if (previous !== undefined && (e.target.result || "") !== previous)
@@ -207,7 +207,7 @@ const Catalog = (() => {
       // Check before putting. An edit in a tab with an old copy must not
       // resurrect a paper that has already been removed in another tab.
       docs.getKey(paper.id).onsuccess = (e) => {
-        if (e.target.result === undefined) fail("這篇論文已從書庫移除。");
+        if (e.target.result === undefined) fail("這篇論文已經刪除。");
       };
       if (!opened) docs.put(paper);
       store("summaries").put(index);

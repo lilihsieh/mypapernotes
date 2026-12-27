@@ -101,7 +101,7 @@ function save() {
   if (!db || !doc) return;
   Catalog.write(db, doc)
     .then(() => Shelf.changed())
-    .catch(() => toast("儲存失敗，請檢查瀏覽器空間或重新整理書庫。"));
+    .catch(() => toast("儲存失敗，請檢查瀏覽器空間或重新整理網頁。"));
 }
 async function startLibrary() {
   Shelf.init();
@@ -112,28 +112,28 @@ async function startLibrary() {
   aiLabel();
   let work;
   const loading = setTimeout(() => {
-    work = localTask("startup", "載入論文庫");
+    work = localTask("startup", "載入我的論文");
   }, 180);
   try {
     const last = readPreference("current");
     db = await Catalog.open(last === null ? null : Number(last), () => {
       clearTimeout(loading);
       work?.stop();
-      Shelf.message("請先關閉其他開著舊版 Margin 的分頁，書庫會自動載入。");
+      Shelf.message("請先關閉其他開著舊版 Margin 的分頁，論文會自動載入。");
     });
     db.onversionchange = () => {
       db.close();
-      toast("書庫已更新，請重新整理這個分頁。");
+      toast("Margin 已更新，請重新整理這個分頁。");
     };
     if (last === "0") savePreference("current", "");
     await Shelf.refresh();
     clearTimeout(loading);
-    work?.done("論文庫已就緒");
+    work?.done("論文已就緒");
   } catch {
     clearTimeout(loading);
     work?.stop();
     Shelf.message(
-      "無法開啟本機書庫。請使用一般瀏覽器分頁並允許網站儲存資料。",
+      "無法開啟存在這台裝置的論文。請使用一般瀏覽器分頁並允許網站儲存資料。",
       true,
     );
   }
@@ -2003,7 +2003,7 @@ function loadDoc(id, at = null) {
   r.onsuccess = () => {
     if (!r.result) {
       work.stop();
-      toast("這篇論文已不在書庫。");
+      toast("找不到這篇論文，可能已經刪除。");
       return Shelf.refresh();
     }
     work.done("論文已開啟");
@@ -2089,7 +2089,7 @@ async function importPapers(files, folderId = 0) {
         saved: [],
         pos: 0,
       };
-      step("儲存至書庫", 0.95);
+      step("儲存論文", 0.95);
       writing = true;
       const result = await Catalog.write(db, paper, {
         insert: true,
