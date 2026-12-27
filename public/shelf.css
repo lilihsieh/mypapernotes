@@ -1626,6 +1626,42 @@ dialog.shelf-dialog {
   }
 }
 
+#backupStatus {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: -20px 0 22px;
+  font-size: 14px;
+  color: var(--muted);
+}
+#backupStatus[hidden] {
+  display: none;
+}
+#backupStatus svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+#backupStatus.needs-you {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 10px;
+  margin: 0 0 26px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  color: var(--g);
+}
+#backupStatus p {
+  flex: 1 1 320px;
+  margin: 0;
+  font: inherit;
+  line-height: 1.6;
+}
+#shelf #backupStatus button {
+  padding: 9px 13px;
+  min-height: 42px;
+}
 .library-dialog {
   width: min(540px, calc(100vw - 30px));
   max-height: 85dvh;
@@ -1669,5 +1705,9 @@ dialog.shelf-dialog {
   .shelf-actions #librarySettings {
     flex: 1 1 100%;
     order: 2;
+  }
+  #backupStatus:not(.needs-you) {
+    justify-content: flex-start;
+    margin: -8px 0 18px;
   }
 }

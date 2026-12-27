@@ -108,8 +108,11 @@ const Catalog = (() => {
       req.onerror = () => reject(req.error);
     });
   }
+  // The automatic backup listens for changes that belong in a backup. Turning
+  // a page is not one of them, because every backup contains all the PDFs.
+  let changed = () => {};
   // Only announce a successful edit after IndexedDB commits the whole change.
-  function run(db, names, mode, work) {
+  function run(db, names, mode, work, minor = false) {
     return new Promise((resolve, reject) => {
       const tx = db.transaction(names, mode);
       const store = (key) => tx.objectStore(key);
@@ -119,7 +122,10 @@ const Catalog = (() => {
         problem = message;
         tx.abort();
       };
-      tx.oncomplete = () => resolve(out);
+      tx.oncomplete = () => {
+        if (mode === "readwrite" && !minor) changed();
+        resolve(out);
+      };
       tx.onabort = () =>
         reject(new Error(problem || "無法完成儲存，請檢查瀏覽器空間。"));
       try {
@@ -181,12 +187,12 @@ const Catalog = (() => {
   function write(
     db,
     paper,
-    { insert = false, folder = 0, opened = false } = {},
+    { insert = false, folder = 0, opened = false, turned = false } = {},
   ) {
     const keys = ["docs", "summaries"];
     if (folder) keys.push("folders");
     const index = summary(paper);
-    return run(db, keys, "readwrite", (store, out, fail) => {
+    const work = (store, out, fail) => {
       if (!paper.id) return fail("無法儲存這篇論文。");
       const docs = store("docs");
       if (insert) {
@@ -211,7 +217,8 @@ const Catalog = (() => {
       };
       if (!opened) docs.put(paper);
       store("summaries").put(index);
-    });
+    };
+    return run(db, keys, "readwrite", work, opened || turned);
   }
   function edit(db, id, name, color) {
     name = name.trim().replace(/\s+/g, " ");
@@ -356,5 +363,6 @@ const Catalog = (() => {
     removePaper,
     removeFolder,
     listing,
+    onChange: (listener) => (changed = listener),
   };
 })();

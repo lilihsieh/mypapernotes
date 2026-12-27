@@ -73,7 +73,7 @@ const LibraryTools = (() => {
         I("download") +
         '匯出所有論文和筆記</button><button class="shelf-outline" id="restoreLibrary">' +
         I("upload") +
-        '還原備份</button></div><small>還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。</small><p id="backupWarning" role="status"></p></section><section><h4>儲存空間</h4><p id="storageStatus">正在檢查…</p><button class="shelf-outline" id="persistLibrary">要求持久化儲存</button><small>即使取得持久化儲存，仍建議定期備份。</small></section><section><h4>離線閱讀與安裝</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
+        '還原備份</button></div><small>還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。</small><p id="backupWarning" role="status"></p></section><section id="autoBackup"><h4>自動備份</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section><h4>儲存空間</h4><p id="storageStatus">正在檢查…</p><button class="shelf-outline" id="persistLibrary">要求持久化儲存</button><small>即使取得持久化儲存，仍建議定期備份。</small></section><section><h4>離線閱讀與安裝</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
         I("monitor") +
         "安裝 Margin</button><small>離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。</small></section></div>",
     );
@@ -108,6 +108,7 @@ const LibraryTools = (() => {
     };
     storageStatus();
     offlineStatus();
+    AutoBackup.draw();
   }
   async function exportAll() {
     if (working) return;
@@ -194,6 +195,7 @@ const LibraryTools = (() => {
     try {
       work.step("寫入本機資料庫", 0.35);
       const result = await MarginBackup.merge(db, data);
+      AutoBackup.changed();
       if (result.empty)
         for (const [k, v] of Object.entries(data.settings))
           savePreference(k, v);

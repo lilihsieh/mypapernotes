@@ -97,9 +97,9 @@ function modal(t, h) {
 function store() {
   return db.transaction("docs").objectStore("docs");
 }
-function save() {
+function save(options) {
   if (!db || !doc) return;
-  Catalog.write(db, doc)
+  Catalog.write(db, doc, options)
     .then(() => Shelf.changed())
     .catch(() => toast("儲存失敗，請檢查瀏覽器空間或重新整理網頁。"));
 }
@@ -1066,7 +1066,7 @@ function jump(i, glow = true) {
 function update() {
   if (doc.pos !== page) {
     doc.pos = page;
-    save();
+    save({ turned: true });
   }
   activeHeading = currentHeading();
   tools();

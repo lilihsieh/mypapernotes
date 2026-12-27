@@ -2,6 +2,7 @@
   "public/annotations.js",
   "public/app.js",
   "public/assistant.js",
+  "public/auto-backup.js",
   "public/backup.js",
   "public/catalog.js",
   "public/evidence.js",
