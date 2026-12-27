@@ -1,10 +1,12 @@
-// Only a short-lived, server-encrypted session belongs in this tab.
-// The original key never enters the document database or localStorage.
+// The website has no server, so this browser keeps the reader's own key: until they
+// disconnect if they choose to be remembered, otherwise in this tab for 8 hours.
+// The Mac reader has a local server, so there the tab only holds an encrypted session.
+// The key never enters the document database or a backup.
 const Gemini = (() => {
   const id = "margin.gemini.session.1";
+  const direct = location.hostname !== "127.0.0.1";
   const errors = {
     LOGIN: "請重新開啟 Margin，再連接 Gemini。",
-    CONFIG: "網站尚未設定 Gemini 連線。請在部署設定中確認 MARGIN_SESSION_SECRET。",
     INPUT: "請檢查輸入的文字或縮短選取範圍。",
     ORIGIN: "請直接從 Margin 的原始網址開啟網站，再試一次。",
     FREE: "請先確認專案是 Free tier，且沒有綁定帳單。",
@@ -16,8 +18,9 @@ const Gemini = (() => {
       "請到 AI Studio 的 Projects，選取金鑰所屬的專案，點 Verify project 完成驗證後再試。",
     FREE_UNAVAILABLE:
       "Google 未開放此專案使用免費額度。請查看 Projects 的方案狀態，先不要開通付費。",
-    RESTRICTIONS:
-      "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許由伺服器呼叫 Gemini API。",
+    RESTRICTIONS: direct
+      ? "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許從這個網站呼叫 Gemini API。"
+      : "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許由伺服器呼叫 Gemini API。",
     API_DISABLED:
       "此專案尚未啟用 Gemini API。請至 AI Studio 檢查專案與 API 權限。",
     BILLING:
@@ -48,11 +51,13 @@ const Gemini = (() => {
   let auth = null,
     paused = false;
   try {
-    auth = JSON.parse(sessionStorage.getItem(id));
+    auth = JSON.parse(sessionStorage.getItem(id) || localStorage.getItem(id));
     paused = sessionStorage.getItem(id + ".pause") === "yes";
   } catch {}
   function active() {
-    return Boolean(auth?.session && auth.expires > Date.now());
+    return Boolean(
+      auth?.session && (auth.remembered || auth.expires > Date.now()),
+    );
   }
   function pause(flag) {
     paused = flag;
@@ -65,6 +70,7 @@ const Gemini = (() => {
     pause(false);
     try {
       sessionStorage.removeItem(id);
+      localStorage.removeItem(id);
     } catch {}
   }
   function failure(code) {
@@ -99,6 +105,21 @@ const Gemini = (() => {
     }
     return result || { error: "RESPONSE" };
   }
+  // The same request checks as the server, with the key going straight to Google.
+  async function askInTab(data, signal) {
+    const { askGemini, ttl } = await import("./gemini-core.mjs");
+    signal.throwIfAborted();
+    const connecting = data.action === "connect";
+    const response = await askGemini(
+      data,
+      connecting ? data.key : data.session,
+      signal,
+    );
+    signal.throwIfAborted();
+    return connecting && response.ok
+      ? Response.json({ session: data.key, expires: Date.now() + ttl })
+      : response;
+  }
   async function request(data, signal, progress) {
     if (data.action !== "connect") {
       if (!active()) {
@@ -109,16 +130,18 @@ const Gemini = (() => {
     }
     let response;
     try {
-      response = await fetch("/api/gemini", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        redirect: "manual",
-        referrerPolicy: "strict-origin-when-cross-origin",
-        signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
+      response = direct
+        ? await askInTab(data, signal)
+        : await fetch("/api/gemini", {
+            method: "POST",
+            credentials: "same-origin",
+            cache: "no-store",
+            redirect: "manual",
+            referrerPolicy: "strict-origin-when-cross-origin",
+            signal,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(data),
+          });
     } catch (e) {
       if (signal.aborted) throw e;
       throw failure("BROWSER");
@@ -171,7 +194,7 @@ const Gemini = (() => {
     if (paused && data.action !== "connect") pause(false);
     return result;
   }
-  async function connect(key, confirmFree, signal) {
+  async function connect(key, confirmFree, signal, remember) {
     if (!confirmFree) throw failure("FREE");
     key = key
       .trim()
@@ -187,10 +210,16 @@ const Gemini = (() => {
     signal.throwIfAborted();
     if (!result.session || !(result.expires > Date.now()))
       throw failure("EXPIRED");
-    auth = { session: result.session, expires: result.expires };
+    const remembered = direct && remember;
+    auth = remembered
+      ? { session: result.session, remembered }
+      : { session: result.session, expires: result.expires };
     pause(false);
     try {
-      sessionStorage.setItem(id, JSON.stringify(auth));
+      (remembered ? localStorage : sessionStorage).setItem(
+        id,
+        JSON.stringify(auth),
+      );
     } catch {}
   }
   function examples(paper, keys) {
@@ -326,6 +355,7 @@ const Gemini = (() => {
     }
   }
   return {
+    direct,
     connect,
     active,
     forget,
@@ -335,6 +365,7 @@ const Gemini = (() => {
     retryDelay,
     paused: () => paused,
     expires: () => auth?.expires,
+    remembered: () => Boolean(auth?.remembered),
   };
 })();
 
@@ -392,13 +423,16 @@ function settingsAI(pending = null) {
     (aiEnabled ? "已連接" : "Free tier") +
     "</span></div>透過 Margin 將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
   const form = aiEnabled
-    ? '<div class="row spread gem-links"><small>本分頁連線至 ' +
-      new Date(Gemini.expires()).toLocaleString("zh-TW", {
-        month: "numeric",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }) +
+    ? '<div class="row spread gem-links"><small>' +
+      (Gemini.remembered()
+        ? "已在這個瀏覽器記住金鑰"
+        : "本分頁連線至 " +
+          new Date(Gemini.expires()).toLocaleString("zh-TW", {
+            month: "numeric",
+            day: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          })) +
       "</small>" +
       usage +
       "</div>"
@@ -411,7 +445,10 @@ function settingsAI(pending = null) {
       "</div>" +
       '<label class="gem-input">Gemini API Key<input type=password maxlength="512" id="gemKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="貼上 Free tier 專案的金鑰"></label>' +
       "<small>只使用未綁定帳單的免費專案。Margin 無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。</small>" +
-      '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。</span></label>';
+      '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。</span></label>' +
+      (Gemini.direct
+        ? '<label class="gem-check"><input id="rememberKey" type="checkbox" checked><span>在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。</span></label>'
+        : "");
   modal(
     "Gemini 設定",
     intro +
@@ -420,7 +457,11 @@ function settingsAI(pending = null) {
       toggle +
       "<div id=setupActions>" +
       (aiJob ? aiActivity() : aiActions()) +
-      '</div><small class=gem-note>金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。請勿提交機密或個人資料。<a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer" target="_blank">Google 條款</a></small><div id="oldCache"></div>',
+      "</div><small class=gem-note>" +
+      (Gemini.direct
+        ? "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。"
+        : "金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。") +
+      '請勿提交機密或個人資料。<a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer" target="_blank">Google 條款</a></small><div id="oldCache"></div>',
   );
   d.className = "gemini-settings";
   const input = $("#gemKey");
@@ -505,12 +546,13 @@ async function activateAI() {
     return;
   }
   let key = field.value.trim();
+  const remember = $("#rememberKey")?.checked;
   field.disabled = true;
   const ok = await aiRun(
     "setup",
     async (job) => {
       aiProgress("驗證金鑰與模型權限…", 0.15, true);
-      await Gemini.connect(key, true, job.signal);
+      await Gemini.connect(key, true, job.signal, remember);
       aiEnabled = true;
     },
     false,

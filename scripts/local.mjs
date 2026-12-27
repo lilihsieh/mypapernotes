@@ -20,7 +20,7 @@ const permitted = JSON.parse(
 );
 const assets = new Set(
   permitted
-    .filter((path) => !path.startsWith("public/_") && !path.endsWith(".txt"))
+    .filter((path) => !path.endsWith(".txt"))
     .map((path) => path.slice("public".length)),
 );
 assets.add("/");
@@ -36,9 +36,8 @@ const mime = {
   ".bin": "application/octet-stream",
   ".traineddata": "application/octet-stream",
 };
-const csp = readFileSync(new URL("_headers", root), "utf8").match(
-  /Content-Security-Policy: (.*)/,
-)[1];
+const csp =
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const reject = (status, code) =>
   Response.json(
     { error: code },

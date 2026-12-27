@@ -1,6 +1,4 @@
 [
-  "public/_headers",
-  "public/_routes.json",
   "public/annotations.js",
   "public/app.js",
   "public/assistant.js",
@@ -9,6 +7,7 @@
   "public/evidence.js",
   "public/favicon.svg",
   "public/flow.js",
+  "public/gemini-core.mjs",
   "public/gemini.js",
   "public/icon-192.png",
   "public/icon-512.png",

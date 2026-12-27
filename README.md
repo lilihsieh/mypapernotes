@@ -1,6 +1,6 @@
 # Margin 雙語論文閱讀器
 
-## [開啟 Margin 線上版](https://margin-reader.swiftbramble8.chatgpt.site)
+## [開啟 Margin 線上版](https://lilihsieh.github.io/margin/)
 
 直接點上方連結，按「匯入 PDF」就能開始閱讀、畫線和寫筆記。網站公開使用，免安裝、免登入。要使用 AI 翻譯與問答，請在網站內點「連接 Gemini」，使用自己的金鑰。
 
@@ -32,6 +32,7 @@
 ## 安裝和離線使用
 
 - 首次開啟後，在「書庫設定」確認顯示「離線閱讀已就緒」。之後可離線開啟已匯入的 PDF、看譯文、編輯筆記及整理資料夾。
+- 線上版請把開啟後的網址 https://lilihsieh.github.io/margin/public/ 加入書籤，離線時從這個網址進入。
 - 在「書庫設定」可按「要求持久化儲存」。瀏覽器決定是否核准。清除網站資料、重置瀏覽器或遺失裝置仍可能讓書庫消失。
 - Mac Safari 可選「檔案」→「加入 Dock」。Chrome 或 Edge 可在「書庫設定」點「安裝 Margin」。若安裝後書庫是空的，請在 App 內從備份還原一次，再固定使用同一入口。
 - 每次更換版本前先備份。更新後關閉舊版所有分頁與獨立 App，再重新開啟。新版本只替換網站自身的離線資源。
@@ -50,28 +51,19 @@
 
 一般閱讀、備份與還原不需要 Google 帳號。新翻譯、提問和研究卡需要網路。按「連接 Gemini」，使用自己已確認為 Free tier、沒有啟用帳單的專案金鑰。若無法確認方案或系統要求付費，請先停止設定。Margin 無法從金鑰判斷實際計費狀態，也無法保證免費額度。
 
-啟用後，請求會透過本機服務或自己的 Pages Function 把所需文字和問題送至 Google。PDF 原檔不會隨 AI 請求傳送。瀏覽器分頁使用最長 8 小時的加密連線資訊，本機服務重新啟動後需重新連接 Gemini。若遇到連線問題，既有檔案與筆記仍可使用。
+啟用後，線上版會由瀏覽器把所需文字和問題直接送至 Google。連接時勾選「在這個瀏覽器記住金鑰」，之後就不用重新貼上，直到按「中斷連線」為止。沒有勾選時，金鑰只留在該分頁，最長 8 小時。在公用電腦上請勿記住金鑰。
 
-## 使用 GitHub 和 Cloudflare Pages 部署
+本機版會透過本機服務傳送，分頁只保留最長 8 小時的加密連線資訊，本機服務重新啟動後需重新連接 Gemini。PDF 原檔不會隨 AI 請求傳送。若遇到連線問題，既有檔案與筆記仍可使用。
 
-上方線上版已透過 Sites 獨立發布，推送 GitHub 更新不會自動重新部署該版本。若想自行架設另一個網站，可依下列步驟部署。預設的 Pages 網址可供訪客開啟，各自使用各自瀏覽器中的書庫。若只想自己使用，可維持 Mac 本機版。若網站也要限制登入，需另外設定存取控制。私人 GitHub 儲存庫只限制原始碼的存取。
+## 更新線上版
 
-1. 在自己的 GitHub 建立私人儲存庫，將解壓後的檔案及子資料夾放到儲存庫根目錄。`package.json`、`functions/`、`lib/`、`public/` 和 `scripts/` 應該在同一層。保留隱藏檔 `.gitignore`。不要只上傳 ZIP，請先檢查沒有加入 PDF、備份、金鑰或個人資料。
-2. 在 Cloudflare 的 Workers & Pages 建立 Pages 專案，選擇匯入現有 Git 儲存庫，只授權需要的專案。使用以下設定。
+線上版由 GitHub Pages 發布，推送到 `main` 後會自動更新。網站沒有後端，也不需要雲端資料庫。訪客各自使用自己瀏覽器中的書庫和金鑰。
 
-| 設定 | 值 |
-| --- | --- |
-| Framework preset | None |
-| Production branch | `main` |
-| Root directory | 儲存庫根目錄 |
-| Build command | `npm run build` |
-| Build output directory | `public` |
-| Node.js | 22 或更新版本 |
+1. 修改 `public/` 內的檔案後，執行 `npm run build` 更新離線版本，再執行 `npm test`。
+2. 確認沒有加入 PDF、備份、金鑰或個人資料，再推送到 `main`。
+3. 等 GitHub Pages 更新完成後重新整理網站，在「書庫設定」檢查離線狀態。
 
-3. 若要用 Gemini，可在自己的終端機輸入 `openssl rand -hex 32`，將輸出的 64 個十六進位字元填到 Pages 正式環境的 **Variables and Secrets**，名稱為 `MARGIN_SESSION_SECRET`，類型選 Secret。這是網站用來保護連線的隨機值，與 Google API Key 分開。請勿提交到 GitHub、聊天或前端程式碼。完成後重新部署。若只需離線閱讀，可略過此設定。
-4. 開啟正式 HTTPS 網址，檢查離線狀態，再依上方步驟還原書庫。請固定使用正式網址，避免在每次建置產生的不同預覽網址中分散資料。
-
-`/api/gemini` 由 Pages Functions 處理。只部署純靜態檔案時可閱讀及管理書庫，但沒有 Gemini 後端。這個專案不需要雲端資料庫或自訂網域。
+若要架設自己的網站，請將儲存庫複製到自己的 GitHub，在 Settings → Pages 選擇從 `main` 分支的根目錄發布。
 
 ## 開發及測試
 
@@ -79,4 +71,4 @@
 - 執行 `npm test` 使用 Node.js 內建測試工具。Gemini 測試採用模擬回應，不需要金鑰。
 - 執行 `npm start` 只監聽 `127.0.0.1:43186`。程式檔案由伺服器提供，書庫由瀏覽器的 IndexedDB 管理。
 
-[Cloudflare Pages 串接 Git](https://developers.cloudflare.com/pages/get-started/git-integration/) · [Pages Functions 機密設定](https://developers.cloudflare.com/pages/functions/bindings/#secrets) · [Mac Safari 網頁 App](https://support.apple.com/en-gb/104996)
+[GitHub Pages 發布設定](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Mac Safari 網頁 App](https://support.apple.com/en-gb/104996)

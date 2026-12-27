@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { handle, origin } from "../scripts/local.mjs";
-import { onRequestPost } from "../functions/api/gemini.js";
 const host = new URL(origin).host;
 const load = (path) =>
   handle(new Request(origin + path, { headers: { host } }));
@@ -13,15 +12,16 @@ test("The place where Margin starts is stable and all offline resources are avai
   assert.ok(html.includes('id="backupInput"'));
   assert.ok(!html.includes("論文、筆記和資料夾只儲存在這個瀏覽器。"));
   const manifest = await (await load("/manifest.webmanifest")).json();
-  assert.equal(manifest.start_url, "/");
+  const at = (path) => new URL(path, origin).pathname;
+  assert.equal(at(manifest.start_url), "/");
   const sw = await (await load("/sw.js")).text();
-  const paths = JSON.parse(sw.match(/const PATHS\s*=\s*(\[.*\]);/)[1]);
+  const paths = JSON.parse(sw.match(/const PATHS\s*=\s*(\[.*\]);/)[1]).map(at);
   for (const entry of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = new URL(entry[1], origin);
     if (url.origin === origin)
       assert.ok(paths.includes(url.pathname), url.pathname);
   }
-  for (const { src } of manifest.icons) assert.ok(paths.includes(src));
+  for (const { src } of manifest.icons) assert.ok(paths.includes(at(src)));
   for (const path of paths) {
     const r = await load(path + "?v=13");
     assert.equal(r.status, 200, path);
@@ -35,13 +35,90 @@ test("The place where Margin starts is stable and all offline resources are avai
     ),
   );
 });
+test("Margin starts and works offline from the subfolder that GitHub Pages serves", async () => {
+  const folder = "https://reader.github.io/margin/public/";
+  const at = (path) => new URL(path, folder).href;
+  const inside = (path) => assert.ok(at(path).startsWith(folder), path);
+  const entry = readFileSync("index.html", "utf8");
+  const links = [...entry.matchAll(/(?:href="|url=)([^"]+)"/g)];
+  assert.equal(links.length, 3);
+  for (const [, link] of links)
+    assert.equal(new URL(link, "https://reader.github.io/margin/").href, folder);
+  const html = readFileSync("public/index.html", "utf8");
+  for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) inside(link);
+  const manifest = JSON.parse(
+    readFileSync("public/manifest.webmanifest", "utf8"),
+  );
+  assert.equal(at(manifest.start_url), folder);
+  assert.equal(at(manifest.scope), folder);
+  for (const { src } of manifest.icons) inside(src);
+
+  const on = {},
+    kept = new Map();
+  Function(
+    "self",
+    "caches",
+    "fetch",
+    "Request",
+    readFileSync("public/sw.js", "utf8"),
+  )(
+    {
+      location: new URL("sw.js", folder),
+      addEventListener: (type, run) => (on[type] = run),
+    },
+    {
+      open: async () => ({
+        put: async (path, res) => kept.set(at(path), res),
+        match: async (path) => kept.get(at(path)),
+      }),
+    },
+    async ({ url }) => new Response(url === folder ? html : "file " + url),
+    class {
+      constructor(path) {
+        this.url = at(path);
+      }
+    },
+  );
+  let installed;
+  on.install({ waitUntil: (work) => (installed = work) });
+  await installed;
+  for (const url of kept.keys()) inside(url);
+  const open = (url) => {
+    let reply;
+    on.fetch({
+      request: { method: "GET", url },
+      respondWith: (r) => (reply = r),
+    });
+    return reply;
+  };
+  assert.equal(await (await open(folder)).text(), html);
+  assert.equal(
+    await (await open(folder + "app.js?v=13")).text(),
+    "file " + folder + "app.js",
+  );
+  assert.equal(open("https://reader.github.io/app.js"), undefined);
+});
+test("The page carries the Mac reader's security policy, because GitHub Pages cannot send one", async () => {
+  const mac = (await load("/")).headers.get("Content-Security-Policy");
+  const page = readFileSync("public/index.html", "utf8").match(
+    /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/,
+  )[1];
+  assert.equal(
+    page,
+    mac
+      .replace("; frame-ancestors 'none'", "")
+      .replace(
+        "connect-src 'self' blob:",
+        "connect-src 'self' blob: https://generativelanguage.googleapis.com",
+      ),
+  );
+});
 test("The Mac reader only serves its own resources on the loopback address", async () => {
   for (const path of [
     "/package.json",
     "/.env",
     "/README.md",
     "/lib/gemini.mjs",
-    "/_headers",
     "/paper.pdf",
     "/sample.marginbackup",
   ])
@@ -96,23 +173,6 @@ test("Mac reader supports Gemini sessions and translation with a simulated provi
   assert.equal(result.status, 200);
   assert.match(await result.text(), /人們閱讀論文/);
 });
-test("Cloudflare route and secret requirements are in place", async () => {
-  const routes = JSON.parse(readFileSync("public/_routes.json", "utf8"));
-  assert.ok(routes.include.includes("/api/gemini"));
-  const r = await onRequestPost({ request: post({}), env: {} });
-  assert.equal(r.status, 503);
-  assert.equal((await r.json()).error, "CONFIG");
-  assert.equal(
-    (
-      await onRequestPost({
-        request: post({}, "https://other.invalid"),
-        env: {},
-      })
-    ).status,
-    403,
-  );
-});
-
 test("Build refuses private documents in public before generating a new cache", async (t) => {
   const { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } =
     await import("node:fs");

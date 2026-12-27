@@ -1,14 +1,16 @@
-import { createPagesClient } from "./pages.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
+import { handle, origin as mac } from "../scripts/local.mjs";
 
 const src = (path) => readFileSync(path, "utf8");
 const T = Function(src("public/translation.js") + "\nreturn Translation")();
 const model = "models/gemini-3.1-flash-lite";
 const secret = "33".repeat(32);
 const origin = "https://margin.invalid";
+// Only the Mac reader's address has a server. Unless a test says otherwise, use that.
+globalThis.location = new URL(mac);
 const req = (b) =>
   new Request(origin + "/api/gemini", {
     method: "POST",
@@ -21,11 +23,6 @@ const fixture = {
   key: "test_translation_123456789",
 };
 const mockModel = () => Response.json({ name: model });
-async function auth() {
-  return (
-    await (await serveGemini(req(fixture), "test", secret, mockModel)).json()
-  ).session;
-}
 const message = (text, finishReason) =>
   "data: " +
   JSON.stringify({
@@ -273,16 +270,13 @@ test("A stream can remain productive beyond 70 seconds. Silence times out withou
     const worker = Function(
       "setTimeout",
       "clearTimeout",
-      src("lib/gemini.mjs").replace(
-        "export async function serveGemini",
-        "async function serveGemini",
-      ) + "\nreturn serveGemini",
+      src("public/gemini-core.mjs").replace(/^export /gm, "") +
+        "\nreturn askGemini",
     )(set, (n) => timers.delete(n));
     const data = {
       action: "translate",
       text: "The first study",
       stream: true,
-      session: await auth(),
     };
     let controller;
     const stream = new ReadableStream({
@@ -291,9 +285,9 @@ test("A stream can remain productive beyond 70 seconds. Silence times out withou
       },
     });
     const r = await worker(
-      req(data),
-      "test",
-      secret,
+      data,
+      fixture.key,
+      undefined,
       () => new Response(stream, { headers }),
     );
     const reader = r.body.getReader(),
@@ -322,28 +316,35 @@ test("A stream can remain productive beyond 70 seconds. Silence times out withou
   }
 });
 
-test("The Pages handler forwards only the chosen text and returns verified translation segments in order", async (t) => {
+test("The Mac reader forwards only the chosen text and returns verified translation segments in order", async () => {
   const chunks = [];
-  const dispatch = createPagesClient(t, async (r) => {
-    if (r.method === "GET") return mockModel();
-    const payload = await r.json();
-    chunks.push([r.url, JSON.parse(payload.contents[0].parts[0].text)]);
+  const google = async (link, opts) => {
+    if (opts.method === "GET") return mockModel();
+    const payload = JSON.parse(opts.body);
+    chunks.push([link, JSON.parse(payload.contents[0].parts[0].text)]);
     return new Response(
       message("注意力") + message("與記憶" + chunks.length, "STOP"),
       { headers },
     );
-  });
+  };
   const C = Function(
     "fetch",
     "sessionStorage",
     src("public/gemini.js") + "\nreturn Gemini",
   )(
     (path, opt) =>
-      dispatch(origin + path, {
-        method: "POST",
-        headers: { origin, "content-type": "application/json" },
-        body: opt.body,
-      }),
+      handle(
+        new Request(mac + path, {
+          method: "POST",
+          headers: {
+            host: new URL(mac).host,
+            origin: mac,
+            "content-type": "application/json",
+          },
+          body: opt.body,
+        }),
+        google,
+      ),
     null,
   );
   const s = signal();

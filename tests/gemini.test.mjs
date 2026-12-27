@@ -1,12 +1,14 @@
-import { createPagesClient } from "./pages.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
+import { handle, origin as mac } from "../scripts/local.mjs";
 
 const secret = "12".repeat(32),
   key = "fixture_user_input_123456789";
 const origin = "https://margin.invalid";
+// Only the Mac reader's address has a server. Unless a test says otherwise, use that.
+globalThis.location = new URL(mac);
 const url = origin + "/api/gemini";
 const model = "models/gemini-3.1-flash-lite";
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/" + model;
@@ -230,11 +232,12 @@ test("The reader sends one research-card call, omits other data, validates evide
   const client = Function(
     "fetch",
     "sessionStorage",
+    "localStorage",
     readFileSync("public/evidence.js", "utf8") +
       "\n" +
       readFileSync("public/gemini.js", "utf8") +
       "\nreturn Gemini",
-  )(relay, storage);
+  )(relay, storage, storage);
   const signal = new AbortController().signal;
   await client.connect(key, true, signal);
   assert.ok(client.active());
@@ -261,30 +264,34 @@ test("The reader sends one research-card call, omits other data, validates evide
   assert.ok(!client.active());
 });
 
-test("The Pages handler verifies the browser session, submits a paper request and refuses redirects", async (t) => {
+test("The Mac reader verifies the browser session, submits a paper request and refuses redirects", async () => {
   const calls = [];
   let redirect = false;
-  const dispatch = createPagesClient(t, async (req) => {
-    calls.push([
-      req.method,
-      req.url,
-      req.headers.get("x-goog-api-key") === key,
-    ]);
+  const google = async (link, opt) => {
+    assert.equal(opt.redirect, "manual");
+    calls.push([opt.method, link, opt.headers["x-goog-api-key"] === key]);
     if (redirect)
       return Response.redirect("https://elsewhere.invalid/stop", 307);
-    if (req.method === "GET") return Response.json({ name: model });
-    if (req.url.endsWith(":streamGenerateContent?alt=sse"))
+    if (opt.method === "GET") return Response.json({ name: model });
+    if (link.endsWith(":streamGenerateContent?alt=sse"))
       return new Response(asCardEvents().join(""), {
         headers: streamHeaders,
       });
     return result("測試譯文");
-  });
+  };
   const send = (body) =>
-    dispatch(url, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    handle(
+      new Request(mac + "/api/gemini", {
+        method: "POST",
+        headers: {
+          host: new URL(mac).host,
+          origin: mac,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+      google,
+    );
   const auth = await (await send(login)).json();
   assert.ok(auth.session, auth.error);
   const translate = {
@@ -539,6 +546,142 @@ test("The research client recovers when the retry succeeds and reports real fiel
   assert.deepEqual(states, ["waiting", "retrying", "retry", 1, 2, 3, 4, 5, 6]);
   assert.equal(fields[6].refs.length, 1);
   assert.equal(fields[6].text, "答案 } 6");
+});
+
+// The website has no server, so the reader runs the shared module in its own tab.
+// Each call opens a new tab. Tabs of one browser share the same "disk".
+function browserStorage() {
+  const kept = new Map();
+  return {
+    kept,
+    getItem: (k) => kept.get(k) ?? null,
+    setItem: (k, v) => kept.set(k, v),
+    removeItem: (k) => kept.delete(k),
+  };
+}
+function websiteTab(disk = browserStorage(), tab = browserStorage()) {
+  return Function(
+    "fetch",
+    "sessionStorage",
+    "localStorage",
+    "location",
+    "core",
+    readFileSync("public/evidence.js", "utf8") +
+      "\n" +
+      readFileSync("public/gemini.js", "utf8").replace(
+        'import("./gemini-core.mjs")',
+        "core",
+      ) +
+      "\nreturn Gemini",
+  )(
+    () => assert.fail("the website has no /api/gemini"),
+    tab,
+    disk,
+    new URL("https://reader.github.io/margin/public/"),
+    import("../public/gemini-core.mjs"),
+  );
+}
+const passage = { i: 0, s: 0, t: "We recruited 24 participants." };
+test("On the website the tab connects, answers and translates by calling Google itself", async (t) => {
+  const sent = [],
+    ticks = [];
+  t.mock.method(globalThis, "fetch", async (link, opt) => {
+    sent.push(opt.method + " " + link);
+    assert.equal(opt.headers["x-goog-api-key"], key);
+    assert.equal(opt.redirect, "manual");
+    if (opt.method === "GET") return verify(link, opt);
+    assert.ok(!link.includes(key) && !opt.body.includes(key));
+    return link.endsWith("alt=sse")
+      ? new Response(sse("我們招募了 24 位受試者。", "STOP"), {
+          headers: streamHeaders,
+        })
+      : result({ text: "24 位受試者", sources: [0] });
+  });
+  const client = websiteTab();
+  const signal = new AbortController().signal;
+  await client.connect(key, true, signal);
+  const reply = await client.respond(
+    "ask",
+    { question: "幾位受試者？" },
+    [passage],
+    signal,
+  );
+  assert.equal(reply.text, "24 位受試者");
+  assert.deepEqual(reply.refs, [passage]);
+  assert.equal(
+    await client.translate(passage.t, signal, (n) => ticks.push(n), "zh-TW"),
+    "我們招募了 24 位受試者。",
+  );
+  assert.equal(ticks.length, 1);
+  assert.deepEqual(sent, [
+    "GET " + endpoint,
+    "POST " + endpoint + ":generateContent",
+    "POST " + endpoint + ":streamGenerateContent?alt=sse",
+  ]);
+});
+test("A remembered key stays connected in later visits, until the reader disconnects", async (t) => {
+  t.mock.method(globalThis, "fetch", async (link, opt) => {
+    assert.equal(opt.headers["x-goog-api-key"], key);
+    return opt.method === "GET"
+      ? verify(link, opt)
+      : result({ text: "24 位受試者", sources: [0] });
+  });
+  const disk = browserStorage(),
+    signal = new AbortController().signal,
+    now = Date.now;
+  t.after(() => (Date.now = now));
+
+  const once = websiteTab(disk);
+  await once.connect(key, true, signal, false);
+  assert.ok(once.active() && !once.remembered());
+  assert.equal(disk.kept.size, 0);
+  assert.ok(!websiteTab(disk).active());
+  Date.now = () => now() + 9 * 60 * 60 * 1000;
+  assert.ok(!once.active());
+
+  await websiteTab(disk).connect(key, true, signal, true);
+  Date.now = () => now() + 365 * 24 * 60 * 60 * 1000;
+  const later = websiteTab(disk);
+  assert.ok(later.active() && later.remembered());
+  const ask = ["ask", { question: "幾位受試者？" }, [passage], signal];
+  assert.equal((await later.respond(...ask)).text, "24 位受試者");
+  assert.ok(
+    !readFileSync("public/backup.js", "utf8").includes([...disk.kept.keys()][0]),
+  );
+
+  later.forget();
+  assert.equal(disk.kept.size, 0);
+  assert.ok(!websiteTab(disk).active());
+});
+test("On the website a rejected key is not kept, and stopping a request is not reported as a timeout", async (t) => {
+  let google = async () =>
+    Response.json(
+      { error: { message: key, details: [{ reason: "API_KEY_INVALID" }] } },
+      { status: 400 },
+    );
+  t.mock.method(globalThis, "fetch", (...args) => google(...args));
+  const disk = browserStorage(),
+    client = websiteTab(disk),
+    signal = new AbortController().signal;
+  await assert.rejects(
+    client.connect(key, true, signal, true),
+    (e) => e.code === "KEY" && !e.message.includes(key),
+  );
+  assert.ok(!client.active());
+  assert.equal(disk.kept.size, 0);
+  google = async (link, opt) => verify(link, opt);
+  await client.connect(key, true, signal, true);
+  const ctrl = new AbortController();
+  google = (_, opt) =>
+    new Promise((_, reject) => {
+      opt.signal.addEventListener("abort", () => reject(opt.signal.reason));
+      ctrl.abort();
+    });
+  await assert.rejects(
+    client.respond("ask", { question: "方法？" }, [passage], ctrl.signal),
+    { name: "AbortError" },
+  );
+  assert.ok(client.active());
 });
 
 test("Reading panel and compact header show measured progress and a finished state", async () => {
