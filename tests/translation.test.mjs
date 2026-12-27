@@ -54,6 +54,47 @@ const hooks = { checkpoint() {}, report() {}, async wait() {} };
 const signal = () => new AbortController().signal;
 const problem = (code) => Object.assign(Error(code), { code });
 
+test("Every selectable target reaches the streaming server with the matching language instruction", async () => {
+  const instructions = [];
+  const C = client((_, opts) => {
+    instructions.push(JSON.parse(opts.body).systemInstruction.parts[0].text);
+    return sse("Translated text");
+  });
+  const s = signal();
+  await C.connect(fixture.key, true, s);
+  for (const [code, label] of Object.entries(T.languages)) {
+    const draft = T.prepare("Original text", null, false, code);
+    const result = await T.run(draft, s, { ...hooks, translate: C.translate });
+    assert.equal(result, "Translated text");
+    const language = code === "zh-TW" ? "台灣繁體中文" : label;
+    assert.ok(instructions.at(-1).includes("翻成" + language), code);
+    if (code !== "zh-TW") assert.doesNotMatch(instructions.at(-1), /繁體中文/);
+  }
+  assert.equal(instructions.length, Object.keys(T.languages).length);
+  assert.equal(T.language("__proto__"), "zh-TW");
+  assert.equal(T.language(null), "zh-TW");
+});
+test("Resuming a draft never mixes languages, including legacy Chinese drafts", async () => {
+  const source = "This is the first sentence in the original English passage.";
+  const prior = { source, chunks: [source], outputs: ["先前的譯文"] };
+  assert.equal(T.prepare(source, prior, true, "zh-TW"), prior);
+  const draft = T.prepare(source, prior, true, "en");
+  assert.deepEqual(draft.outputs, []);
+  draft.chunks.push("Another sentence.");
+  const sent = [];
+  const result = await T.run(draft, signal(), {
+    ...hooks,
+    translate: async (part, signal, progress, language) => {
+      sent.push(language);
+      if (sent.length === 1) throw problem("BUSY");
+      return part;
+    },
+  });
+  assert.deepEqual(sent, ["en", "en", "en"]);
+  assert.equal(result, source + " Another sentence.");
+  assert.notEqual(T.prepare(source, draft, true, "ja"), draft);
+});
+
 test("Long selected passages preserve numbers and non-BMP letters across requests", () => {
   const source =
     "a".repeat(2199) +

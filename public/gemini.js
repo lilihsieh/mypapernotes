@@ -297,7 +297,7 @@ const Gemini = (() => {
     );
     return answer(result, refs);
   }
-  async function translate(text, signal, progress) {
+  async function translate(text, signal, progress, targetLanguage) {
     signal.throwIfAborted();
     // The server handles an idle upstream. This extra ceiling covers a lost
     // browser connection, including a proxy that never closes its response.
@@ -307,7 +307,7 @@ const Gemini = (() => {
     const deadline = setTimeout(cancel, 165000);
     try {
       const result = await request(
-        { action: "translate", text, stream: true },
+        { action: "translate", text, stream: true, targetLanguage },
         ctrl.signal,
         progress,
       );
@@ -416,6 +416,7 @@ function settingsAI(pending = null) {
     "Gemini 設定",
     intro +
       form +
+      translationLanguageField() +
       toggle +
       "<div id=setupActions>" +
       (aiJob ? aiActivity() : aiActions()) +

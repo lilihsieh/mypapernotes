@@ -30,7 +30,12 @@ const data = {
   descriptions: [[12, "相關研究"]],
 };
 test("Complete backup round-trips original PDF, notes, translations, folders, AI and whitelisted settings", async () => {
-  const blob = backup.encode(data, { topic: "眼動", apiKey: "not allowed" });
+  const preferences = {
+    topic: "眼動",
+    "margin.translationLanguage": "ja",
+    "margin.panelWidth": "450",
+  };
+  const blob = backup.encode(data, { ...preferences, apiKey: "not allowed" });
   assert.ok(!(await blob.text()).includes("not allowed"));
   const result = await backup.decode(blob);
   assert.equal(await result.docs[0].file.text(), await paper.file.text());
@@ -40,7 +45,7 @@ test("Complete backup round-trips original PDF, notes, translations, folders, AI
   assert.deepEqual(body, expected);
   assert.deepEqual(result.folders, data.folders);
   assert.deepEqual(result.descriptions, data.descriptions);
-  assert.deepEqual(result.settings, { topic: "眼動" });
+  assert.deepEqual(result.settings, preferences);
 });
 test("Truncated or invalid backup is rejected before writes", async () => {
   const blob = backup.encode(data);

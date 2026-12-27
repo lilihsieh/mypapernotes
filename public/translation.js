@@ -1,6 +1,29 @@
 // A single long paragraph or manually selected passage may need multiple requests. Save only finished segments.
 // Jobs run serially and a manual resume starts at the first unconfirmed segment.
 const Translation = (() => {
+  const languages = {
+    "zh-TW": "繁體中文（台灣）",
+    "zh-CN": "簡體中文",
+    en: "英文",
+    ja: "日文",
+    ko: "韓文",
+    fr: "法文",
+    de: "德文",
+    es: "西班牙文",
+    it: "義大利文",
+    pt: "葡萄牙文",
+    ru: "俄文",
+    ar: "阿拉伯文",
+    hi: "印地文",
+    th: "泰文",
+    vi: "越南文",
+    id: "印尼文",
+  };
+  const defaultLanguage = "zh-TW";
+  const language = (code) =>
+    typeof code === "string" && Object.hasOwn(languages, code)
+      ? code
+      : defaultLanguage;
   const maxChars = 2200;
   function split(text, max = maxChars) {
     let rest = text.trim();
@@ -23,19 +46,29 @@ const Translation = (() => {
     if (rest) chunks.push(rest);
     return chunks;
   }
-  function prepare(source, prior, paragraph = false) {
-    if (prior?.source === source) return prior;
+  function prepare(
+    source,
+    prior,
+    paragraph = false,
+    targetLanguage = defaultLanguage,
+  ) {
+    if (
+      prior?.source === source &&
+      (prior.targetLanguage ?? defaultLanguage) === targetLanguage
+    )
+      return prior;
     // Break up oversized PDF paragraphs at sentence boundaries, but render
     // the validated pieces as one paragraph.
     return {
       source,
+      targetLanguage,
       paragraph,
       chunks: split(source, paragraph ? 1500 : maxChars),
       outputs: [],
     };
   }
   async function run(draft, signal, { translate, checkpoint, report, wait }) {
-    const { chunks, outputs } = draft;
+    const { chunks, outputs, targetLanguage = defaultLanguage } = draft;
     let recovered = false;
     while (outputs.length < chunks.length) {
       signal.throwIfAborted();
@@ -48,11 +81,17 @@ const Translation = (() => {
       tick("waiting");
       let result;
       try {
-        result = await translate(part, signal, (n) => tick("receiving", n));
+        result = await translate(
+          part,
+          signal,
+          (n) => tick("receiving", n),
+          targetLanguage,
+        );
         signal.throwIfAborted();
         // A model sometimes echoes prose verbatim with a STOP marker. Don't
         // reject legitimate unchanged terms, citations, formulae or Chinese.
         if (
+          targetLanguage !== "en" &&
           typeof result === "string" &&
           !/\p{Script=Han}/u.test(result) &&
           result.trim().replace(/\s+/g, " ") === part.replace(/\s+/g, " ") &&
@@ -100,7 +139,10 @@ const Translation = (() => {
       outputs.push(result.trim());
       checkpoint();
     }
-    return outputs.join(draft.paragraph ? "" : "\n\n");
+    const separator = /^(zh-|ja$|th$)/.test(targetLanguage) ? "" : " ";
+    return outputs.join(draft.paragraph ? separator : "\n\n");
   }
-  return { prepare, run };
+  return { languages, defaultLanguage, language, prepare, run };
 })();
+
+let translationLanguage = Translation.defaultLanguage;

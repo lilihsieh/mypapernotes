@@ -18,12 +18,38 @@ function reader(translate) {
     "doc",
     "Gemini",
     "setTimeout",
-    ["translation", "annotations", "outline", "flow", "assistant"]
+    ["translation", "annotations", "notes", "outline", "flow", "assistant"]
       .map(src)
       .join("\n") +
       "\n" +
       app.slice(app.indexOf("let flow ="), app.indexOf("function bookmark()")) +
-      '\nfunction readPreference(){} const header={insertAdjacentHTML(_,s){this.innerHTML+=s}};const $=name=>name==="#enableAI"?header:null,tab=1,I=()=>"",B=(i,t,a,c,title)=>"<button>"+(t||title)+"</button>",E=x=>x,toast=()=>{},save=()=>{},d={open:false},document={querySelectorAll:()=>[]};let mode=1,byPage=false,raw=false;flow=ReadingFlow.build(doc);return {doc,A:Annotations,blocks:[...flow.blocks.values()],queue:translationQueue,job:()=>aiJob,clear:clearTranslationQueue,show:toggleParagraph,redo:redoParagraph,resume:resumeTranslation,cancel:cancelQueued,html:pages=>{byPage=pages;return renderFlow()},header,meter:workMeter};',
+      app.slice(app.indexOf("function translationLanguageField"), app.indexOf("function modes()")) +
+      app.slice(app.indexOf("function revealTranslationMark"), app.indexOf("function showEntry(")) +
+      `
+      function readPreference(){}
+      const preferences = {}, savePreference = (k, v) => preferences[k] = v;
+      const header = {insertAdjacentHTML(_, s){this.innerHTML += s}};
+      const panels = {};
+      const document = {
+        querySelectorAll: () => [],
+        getElementById: id => id.startsWith("translation-") ?
+          {insertAdjacentHTML(_, html){panels[id] = html}} : null,
+      };
+      const $ = name => name === "#enableAI" ? header : null, tab = 1,
+        I = () => "", B = (i,t,a,c,title) => "<button>" + (t || title) + "</button>",
+        E = x => x, toast = () => {}, save = () => {}, d = {open:false},
+        Shelf = {isHome: () => false}, area = {scrollTop: 0}, speaker = {},
+        draw = () => {}, reveal = () => {};
+      let mode = 1, byPage = false, raw = false;
+      flow = ReadingFlow.build(doc);
+      return {
+        doc, A: Annotations, blocks: [...flow.blocks.values()], queue: translationQueue,
+        job: () => aiJob, clear: clearTranslationQueue, show: toggleParagraph,
+        redo: redoParagraph, resume: resumeTranslation, cancel: cancelQueued,
+        html: pages => {byPage = pages; return renderFlow()}, header, meter: workMeter,
+        setLanguage: setTranslationLanguage, field: translationLanguageField, preferences,
+        select: translateWithAI, revealMark: revealTranslationMark, panels,
+      };`,
   )(
     doc,
     { active: () => true, translate, retryDelay: async () => {} },
@@ -31,6 +57,69 @@ function reader(translate) {
   );
 }
 const next = () => new Promise((resolve) => setImmediate(resolve));
+test("A language switch keeps old translations, their marks and selection translations separate", async () => {
+  const calls = [];
+  const r = reader(async (text, signal, progress, lang) => {
+    calls.push([text, lang]);
+    return lang === "ja" ? "最初の文。" : "Première phrase.";
+  });
+  const { key, source } = r.blocks[0];
+  r.doc.paragraphTranslations = { [key]: { source, i: 0, text: "第一句。" } };
+  assert.match(r.field(), /value="zh-TW" selected/);
+  assert.doesNotMatch(r.field(false), /onchange/);
+  await r.show(key);
+  assert.match(r.html(false), /第一句。/);
+  r.setLanguage("ja");
+  assert.equal(r.preferences["margin.translationLanguage"], "ja");
+  assert.match(r.field(), /value="ja" selected/);
+  assert.doesNotMatch(r.html(false), /第一句。/);
+  await r.show(key);
+  assert.match(r.html(false), /lang="ja".*最初の文。/s);
+  const block = r.html(false).match(/data-block="([^"]+)"/)[1];
+  const range = { i: 0, layer: 2, block, s: 0, e: 2, t: "最初" };
+  assert.ok(r.A.apply(r.doc, [range], "mint"));
+  r.setLanguage("fr");
+  await r.select(0, source, { i: 0, layer: 1, s: 0, e: source.length, t: source });
+  assert.equal(r.doc.insights.chat[0].targetLanguage, "fr");
+  assert.match(r.doc.insights.chat[0].q, /法文/);
+  assert.equal(r.doc.insights.chat[0].a, "Première phrase.");
+  assert.doesNotMatch(r.html(true), /最初の文。/);
+  r.revealMark(range);
+  assert.match(r.panels["translation-" + key], /日文.*ink mint.*最初/s);
+  assert.match(r.field(), /value="fr" selected/);
+  r.setLanguage("zh-TW");
+  assert.match(r.html(false), /第一句。/);
+  r.setLanguage("ja");
+  assert.match(r.html(true), /ink mint.*最初/s);
+  assert.deepEqual(calls, [[source, "ja"], [source, "fr"]]);
+});
+test("Running and queued paragraphs keep the language requested before a switch", async () => {
+  const sent = [];
+  let finish;
+  const r = reader(async (text, signal, progress, lang) => {
+    sent.push(lang);
+    if (sent.length === 1) await new Promise(resolve => { finish = resolve; });
+    return lang === "ja" ? "日本語訳" : "Traduction";
+  });
+  const [a, b] = r.blocks.map(x => x.key);
+  r.setLanguage("ja");
+  const first = r.show(a);
+  r.show(b);
+  r.setLanguage("fr");
+  assert.doesNotMatch(r.html(false), /等待翻譯/);
+  r.show(a);
+  assert.equal(r.queue.size, 2);
+  finish();
+  await first;
+  await next();
+  assert.deepEqual(sent, ["ja", "ja", "fr"]);
+  assert.equal(r.queue.size, 0);
+  assert.match(r.html(false), /Traduction/);
+  assert.doesNotMatch(r.html(false), /日本語訳/);
+  r.setLanguage("ja");
+  assert.match(r.html(false), /日本語訳/);
+  assert.doesNotMatch(r.html(false), /Traduction/);
+});
 test("Every visible paragraph has a control. Either half of a page-spanning paragraph can show its one translation", async () => {
   const sent = [];
   const r = reader(async (text) => {

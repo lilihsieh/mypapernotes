@@ -11,32 +11,37 @@ Object.assign(icons, {
 // article's marked-up HTML, or text from adjacent paragraphs.
 const ParagraphSpeech = (() => {
   const rates = [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+  // The bundled worker only provides Mandarin and British English.
+  const bundledVoices = { "zh-TW": "zh-TW", "zh-CN": "zh-TW", "en-GB": "en-GB" };
   const clean = (text) =>
     text
       .replace(/\u00ad\s*/gu, "")
       .replace(/(\p{Ll})-[ \t]*\r?\n\s*(?=\p{Ll})/gu, "$1")
       .replace(/\s+/gu, " ")
       .trim();
-  function language(text, translated) {
+  function language(text, translated, targetLanguage = "zh-TW") {
+    if (translated) return targetLanguage === "en" ? "en-GB" : targetLanguage;
     const han = text.match(/\p{Script=Han}/gu)?.length || 0;
     const words = text.match(/[a-z]+/gi)?.length || 0;
-    return translated || (han > 0 && han >= words) ? "zh-TW" : "en-GB";
+    return han > 0 && han >= words ? "zh-TW" : "en-GB";
   }
   function pickVoice(voices, lang) {
     const tag = (v) => v.lang.replaceAll("_", "-").toLowerCase();
+    const base = lang.split("-")[0];
     const matching = voices.filter(
       (v) =>
         v.localService &&
-        (lang === "zh-TW"
+        (base === "zh"
           ? /^(?:zh|cmn)(?:-|$)/.test(tag(v)) &&
             !/(?:yue|hk|mo)(?:-|$)/.test(tag(v))
-          : /^en(?:-|$)/.test(tag(v))),
+          : tag(v).split("-")[0] === base),
     );
     return (
       matching.find(
         (v) =>
           tag(v) === lang.toLowerCase() ||
-          (lang === "zh-TW" && /-(tw|hant)(?:-|$)/.test(tag(v))),
+          (lang === "zh-TW" && /-(tw|hant)(?:-|$)/.test(tag(v))) ||
+          (lang === "zh-CN" && /-(cn|hans)(?:-|$)/.test(tag(v))),
       ) ||
       matching.find((v) => v.default) ||
       matching[0]
@@ -45,7 +50,7 @@ const ParagraphSpeech = (() => {
   // Short utterances avoid engines stalling halfway through a long paper.
   // Offsets always refer to the same normalized string, even on rate changes.
   function chunks(text, lang) {
-    const limit = lang === "zh-TW" ? 68 : 170;
+    const limit = /^(zh|ja|ko)(-|$)/.test(lang) ? 68 : 170;
     const sentences =
       typeof Intl.Segmenter === "function"
         ? Array.from(
@@ -155,7 +160,7 @@ const ParagraphSpeech = (() => {
       u.lang =
         output === engine
           ? session.voice.lang.replaceAll("_", "-")
-          : session.lang;
+          : session.fallbackLang;
       u.rate = rate;
       const current = () => active === session && utterance === u;
       function arrived() {
@@ -195,7 +200,7 @@ const ParagraphSpeech = (() => {
         if (!current()) return;
         if (
           output === engine &&
-          fallback &&
+          session.fallbackLang &&
           !["not-allowed", "canceled", "interrupted"].includes(event.error)
         ) {
           detach();
@@ -212,7 +217,7 @@ const ParagraphSpeech = (() => {
       };
       timer = setTimeout(() => {
         if (!current() || session.state === "paused") return;
-        if (output === engine && fallback)
+        if (output === engine && session.fallbackLang)
           u.onerror({ error: "synthesis-failed" });
         else fail("朗讀沒有啟動，請檢查裝置的語音設定後再試。");
       }, 12000);
@@ -235,23 +240,24 @@ const ParagraphSpeech = (() => {
       session.voice = pickVoice(voices, session.lang);
       output = engine;
       if (!session.voice) {
-        if (attempt === 0) fallback?.warm();
+        if (attempt === 0 && session.fallbackLang) fallback.warm();
         // Some browsers populate their voice list only after the first call.
         if (engine && attempt < 3) {
           timer = setTimeout(() => begin(session, attempt + 1), 150);
           return;
         }
-        if (fallback) {
+        if (session.fallbackLang) {
           output = fallback;
           return play();
         }
-        const label = session.lang === "zh-TW" ? "中文" : "英文";
+        const label =
+          typeof Intl.DisplayNames === "function"
+            ? new Intl.DisplayNames(["zh-Hant"], { type: "language" }).of(
+                session.lang,
+              )
+            : session.lang;
         return fail(
-          "找不到" +
-            label +
-            "朗讀語音。請在裝置的語音設定中安裝" +
-            label +
-            "語音，再試一次。",
+          "找不到「" + label + "」朗讀語音，請在裝置的語音設定中安裝後再試。",
         );
       }
       play();
@@ -260,7 +266,7 @@ const ParagraphSpeech = (() => {
       const session = active;
       if (!session) return;
       if (session.state === "ended")
-        return start(session.key, session.text, session.translated);
+        return start(session.key, session.text, session.translated, session.lang);
       if (session.state === "paused") {
         session.state = utterance ? "playing" : "loading";
         publish();
@@ -287,7 +293,7 @@ const ParagraphSpeech = (() => {
       } else detach();
       publish();
     }
-    function start(key, raw, translated = false) {
+    function start(key, raw, translated = false, targetLanguage) {
       const text = clean(raw);
       if (!text) return failed("這一段沒有可朗讀的文字。");
       if (
@@ -295,13 +301,14 @@ const ParagraphSpeech = (() => {
         (!engine || !Utterance || typeof engine.speak !== "function")
       )
         return failed("這個瀏覽器沒有朗讀功能，請用支援語音朗讀的瀏覽器開啟。");
-      const lang = language(text, translated);
+      const lang = language(text, translated, targetLanguage);
       detach();
       active = {
         key,
         translated,
         text,
         lang,
+        fallbackLang: fallback && bundledVoices[lang],
         parts: chunks(text, lang),
         cursor: 0,
         index: 0,

@@ -110,6 +110,7 @@ const Shelf = (() => {
   }
   async function showHome() {
     closeMenu();
+    if (doc && !isHome()) Notebook.stash();
     d.close();
     speaker.stop();
     clearSelection();
@@ -748,6 +749,7 @@ const Shelf = (() => {
           clearTranslationQueue();
         }
         await Catalog.removePaper(db, id);
+        Notebook.forget(id);
         libraryDocs = libraryDocs.filter((p) => p.id !== id);
         if (doc?.id === id) {
           doc = null;

@@ -6,7 +6,7 @@
   /><link rel="icon" href="/favicon.svg" /><link
     rel="manifest"
     href="/manifest.webmanifest"
-  /><meta name="theme-color" content="#14634d" /><link
+  /><meta name="theme-color" content="#333" /><link
     rel="apple-touch-icon"
     href="/icon-192.png"
   /><title>Margin — Research Reader</title
@@ -22,10 +22,10 @@
       >
         <svg width="32" height="32" viewBox="0 0 34 34">
           <path
-            fill="#145c49"
+            fill="currentColor"
             d="M2 6Q12 6 16 12V31Q10 26 2 26ZM18 12Q24 6 32 6V26Q24 26 18 31Z"
           />
-          <path fill="#6fb59a" d="M17 10Q17 2 27 1Q25 8 17 10" /></svg
+          <path fill="currentColor" d="M17 10Q17 2 27 1Q25 8 17 10" /></svg
         >Margin
       </button>
       <label class="shelf-search home-only">
@@ -206,6 +206,15 @@
         </div>
       </section>
       <aside id="right">
+        <div
+          id="readerResize"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-controls="right"
+          aria-label="調整筆記與研究側欄寬度"
+          title="左右拖曳或按方向鍵調整寬度，按兩下恢復預設"
+        ></div>
         <div class="bar" id="tabs"></div>
         <div id="side"></div>
       </aside>
@@ -231,9 +240,11 @@
     <script src="assistant.js?v=13"></script>
     <script src="outline.js?v=13"></script>
     <script src="annotations.js?v=13"></script>
+    <script src="notes.js?v=13"></script>
     <script src="flow.js?v=13"></script>
     <script src="speech.js?v=13"></script>
     <script src="app.js?v=13"></script>
+    <script src="reader-resize.js?v=13"></script>
     <script src="backup.js?v=13"></script>
     <script src="library-tools.js?v=13"></script>
   </body>

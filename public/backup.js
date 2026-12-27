@@ -5,8 +5,10 @@ const MarginBackup = (() => {
     "topic",
     "margin.appearance",
     "margin.ink",
+    "margin.panelWidth",
     "margin.sort",
     "margin.speechRate",
+    "margin.translationLanguage",
     "margin.geminiAuto",
   ];
   const req = (r) =>

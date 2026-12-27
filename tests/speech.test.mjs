@@ -47,7 +47,7 @@ test("Long English and Mandarin paragraphs split at natural pauses without missi
   );
   assert.equal(S.language("UX", true), "zh-TW");
 });
-function setup() {
+function setup(options = {}) {
   const spoken = [],
     updates = [];
   const engine = {
@@ -77,9 +77,57 @@ function setup() {
     Utterance,
     changed: (x) => updates.push(x),
     failed: (message) => assert.fail(message),
+    ...options,
   });
   return { player, spoken, updates, engine };
 }
+test("Translated playback and replay use a local voice for the selected language", () => {
+  const { player, spoken, engine } = setup();
+  engine.getVoices = () => [
+    ...voices,
+    { lang: "ja", localService: false },
+    { lang: "ja_JP", localService: true },
+  ];
+  player.start("p1", "研究", true, "ja");
+  assert.equal(spoken.at(-1).lang, "ja-JP");
+  spoken.at(-1).onend();
+  player.toggle();
+  assert.equal(spoken.at(-1).lang, "ja-JP");
+  player.start("p1", "研究", true, "zh-CN");
+  assert.equal(spoken.at(-1).lang, "zh-CN");
+  player.start("p1", "Research", true, "en");
+  assert.equal(spoken.at(-1).lang, "en-GB");
+  player.start("p1", "A study", false, "ja");
+  assert.equal(spoken.at(-1).lang, "en-GB");
+  player.stop();
+});
+test("The bundled voice is used only for supported languages, including after voice errors", () => {
+  const errors = [], offline = [];
+  const options = {
+    failed: (message) => errors.push(message),
+    fallback: {
+      warm() {},
+      cancel() {},
+      speak(u) {
+        offline.push(u.lang);
+        u.onstart();
+      },
+    },
+  };
+  const { player } = setup({ ...options, engine: null });
+  player.start("p", "研究", true, "zh-CN");
+  player.start("p", "Research", true, "en");
+  player.start("p", "Recherche", true, "fr");
+  assert.equal(player.current, null);
+  assert.match(errors[0], /朗讀語音/);
+  const local = setup(options);
+  local.engine.getVoices = () => [{ lang: "fr-FR", localService: true }];
+  local.player.start("p", "Recherche", true, "fr");
+  local.spoken[0].onerror({ error: "synthesis-failed" });
+  assert.equal(local.player.current, null);
+  assert.equal(errors.length, 2);
+  assert.deepEqual(offline, ["zh-TW", "en-GB"]);
+});
 test("Pause, speed changes, replay and paragraph switches honour real progress and ignore old callbacks", () => {
   const { player, spoken, updates, engine } = setup();
   player.start("p1", "People read on the bus.");

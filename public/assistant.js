@@ -126,7 +126,11 @@ function aiActivity() {
 function showFinished(job) {
   const done = (lastFinished = { status: job.status, value: 1 });
   aiLabel();
-  if (job.kind === "translate" && job.translationKey !== "selection") {
+  if (
+    job.kind === "translate" &&
+    job.translationKey !== "selection" &&
+    job.targetLanguage === translationLanguage
+  ) {
     const button = $(
       '[data-panel="' +
         job.translationKey +
@@ -533,11 +537,9 @@ function aiResearch() {
           k +
           '" ' +
           (k < 3 || processing ? "open" : "") +
-          '><summary><span class=badge style="--bg:' +
-          (bg || "#def1e9") +
-          ";--ink:" +
-          (ink || "#167157") +
-          '">' +
+          "><summary><span class=badge" +
+          (bg && ink ? ' style="--bg:' + bg + ";--ink:" + ink + '"' : "") +
+          ">" +
           I(icon) +
           "</span>" +
           title +
@@ -631,7 +633,13 @@ function aiChat() {
               '</b><div class="answer break"><span class=ai-tag>' +
               (h.provider === "gemini" ? "Gemini" : "本機 AI") +
               "</span>" +
+              (h.targetLanguage
+                ? '<span dir="auto" lang="' +
+                  Translation.language(h.targetLanguage) +
+                  '">'
+                : "") +
               E(h.a) +
+              (h.targetLanguage ? "</span>" : "") +
               "</div>" +
               aiSources(h.refs) +
               '<div class="row ai-tools">' +
@@ -659,7 +667,9 @@ function clearChat() {
   if (aiJob) return toast("請先停止處理。");
   if (confirm("只清除這篇論文的問答？已儲存的筆記會保留。")) {
     aiData().chat = [];
-    if (doc.translationDrafts) delete doc.translationDrafts.selection;
+    if (doc.translationDrafts)
+      for (const code of Object.keys(Translation.languages))
+        delete doc.translationDrafts[translationKey(undefined, code)];
     save();
     side(2);
   }
@@ -773,14 +783,17 @@ function aiExplain() {
   if (!aiEnabled) return settingsAI(askSelection);
   askSelection();
 }
-function translationKey(blockKey) {
-  return blockKey ?? "selection";
+// Old translations and their annotations use the bare paragraph key.
+// Keep that address for Traditional Chinese, even after changing preferences.
+function translationKey(blockKey, language = translationLanguage) {
+  const key = blockKey ?? "selection";
+  return language === Translation.defaultLanguage ? key : key + "_" + language;
 }
 function draftPanel(i) {
   const key = translationKey(i),
     draft = doc.translationDrafts?.[key];
   if (!draft) return "";
-  const working = aiJob?.paper === doc && aiJob.translationKey === key;
+  const working = aiJob?.paper === doc && aiJob.draft === draft;
   const { outputs, chunks } = draft;
   const title =
     i === undefined
@@ -818,7 +831,7 @@ function draftPanel(i) {
         outputs.length ? "繼續翻譯" : "重試翻譯",
         i === undefined
           ? "resumeTranslation()"
-          : "resumeTranslation('" + key + "')",
+          : "resumeTranslation('" + i + "')",
         "active",
       ) +
       "</div></div>";
@@ -839,16 +852,17 @@ function clearTranslationQueue(notice) {
         item.source,
         drafts[key],
         true,
+        item.targetLanguage,
       ));
       draft.i = item.i;
       draft.issue = notice;
     }
-    updateTranslation(key);
+    updateTranslation(item.blockKey);
   }
   if (notice) save();
 }
 function cancelQueued(key) {
-  translationQueue.delete(key);
+  translationQueue.delete(translationKey(key));
   updateTranslation(key);
 }
 function drainTranslations() {
@@ -859,43 +873,65 @@ function drainTranslations() {
   }
   for (const [key, item] of translationQueue) {
     translationQueue.delete(key);
-    if (item.paper !== doc || flow.blocks.get(key)?.source !== item.source) {
-      updateTranslation(key);
+    if (
+      item.paper !== doc ||
+      flow.blocks.get(item.blockKey)?.source !== item.source
+    ) {
+      updateTranslation(item.blockKey);
       continue;
     }
-    return translateWithAI(item.i, null, null, key);
+    return translateWithAI(
+      item.i,
+      null,
+      null,
+      item.blockKey,
+      item.targetLanguage,
+    );
   }
 }
 function translatedParagraph(block) {
-  const item = doc.paragraphTranslations?.[block.key];
+  const item = doc.paragraphTranslations?.[translationKey(block.key)];
   return item?.source === block.source ? item.text : "";
 }
-function storeParagraph(block, text) {
-  const { i, key, source } = block,
+function storeParagraph(block, text, targetLanguage) {
+  const { i, source } = block,
+    key = translationKey(block.key, targetLanguage),
     all = (doc.paragraphTranslations ??= {}),
     old = all[key],
     history = old?.history || [];
   if (old && old.text !== text) {
     // A new wording changes character offsets. Keep a tagged copy of the
     // previous text with its own anchors, including muted notes and formats.
-    const ranges = [...doc.marks, ...doc.notes, ...(doc.formats || [])]
+    const ranges = [
+      ...doc.marks,
+      ...doc.notes,
+      ...(doc.formats || []),
+      ...Notebook.linkedDrafts(),
+    ]
       .flatMap((row) => row.ranges || [])
       .filter((r) => r.block === key && r.layer === 2);
     if (ranges.length) {
       const archive = key + "_old" + history.length;
-      all[archive] = { i, source: old.source, text: old.text, owner: key };
+      all[archive] = {
+        i,
+        source: old.source,
+        text: old.text,
+        owner: block.key,
+        targetLanguage,
+      };
       for (const r of ranges) r.block = archive;
       history.push(archive);
     }
   }
-  all[key] = { source, text, i, history };
+  all[key] = { source, text, i, history, owner: block.key, targetLanguage };
 }
 function paragraphPanel(key, pageIndex) {
   const block = flow.blocks.get(key);
   if (!block) return "";
-  const draft = doc.translationDrafts?.[key];
+  const storageKey = translationKey(key);
+  const draft = doc.translationDrafts?.[storageKey];
   const pending = draft?.source === block.source;
-  const queued = translationQueue.has(key);
+  const queued = translationQueue.has(storageKey);
   const text = translatedParagraph(block);
   const expanded =
     !!text &&
@@ -919,6 +955,8 @@ function paragraphPanel(key, pageIndex) {
     (text || pending || queued ? "saved" : "") +
     '" title="' +
     label +
+    " · " +
+    Translation.languages[translationLanguage] +
     (across ? "（完整跨頁段落）" : "") +
     '" aria-label="' +
     label +
@@ -941,14 +979,14 @@ function paragraphPanel(key, pageIndex) {
       : "";
   let body = waiting ? "" : button;
   if (open) {
-    body += translatedText(block.i, text, key, key);
-    const archive = doc.paragraphTranslations[key].history || [];
+    body += translatedText(block.i, text, storageKey, key);
+    const archive = doc.paragraphTranslations[storageKey].history || [];
     for (const oldKey of archive) {
       const old = doc.paragraphTranslations[oldKey];
       if (old)
         body +=
           '<details class="prior-translation" id="prior-' +
-          oldKey +
+          E(oldKey) +
           '"><summary>保有標記的先前譯文</summary>' +
           translatedText(block.i, old.text, oldKey) +
           "</details>";
@@ -959,7 +997,7 @@ function paragraphPanel(key, pageIndex) {
         "重新翻譯",
         "redoParagraph('" + key + "')",
         "redo-translation",
-        "用自然的台灣繁中重新翻譯這一段",
+        "重新翻成" + Translation.languages[translationLanguage],
       );
   }
   return body + waiting;
@@ -977,8 +1015,8 @@ function toggleParagraph(key, pageIndex) {
     pageIndex !== (panelPage.get(key) ?? block.spans.at(-1).i);
   if (byPage && pageIndex !== undefined) panelPage.set(key, pageIndex);
   if (
-    translationQueue.has(key) ||
-    doc.translationDrafts?.[key]?.source === block.source
+    translationQueue.has(translationKey(key)) ||
+    doc.translationDrafts?.[translationKey(key)]?.source === block.source
   )
     return updateTranslation(key);
   if (!translatedParagraph(block)) return redoParagraph(key);
@@ -1010,16 +1048,28 @@ function resumeTranslation(key) {
     return translateWithAI(draft.i, draft.source, draft.range);
   return redoParagraph(key);
 }
-async function translateWithAI(i, selection, range, target) {
+async function translateWithAI(i, selection, range, target, queuedLanguage) {
   const paper = doc,
     isSelection = target === undefined;
-  const key = translationKey(target);
+  const key = target ?? "selection";
   const source = isSelection ? selection : flow.blocks.get(target)?.source;
   if (!source) return;
   if (!source.trim()) return toast("沒有可翻譯的文字。");
   if (!isSelection && aiJob && aiEnabled && Gemini.active()) {
-    if (aiJob.paper === doc && aiJob.translationKey === key) return;
-    translationQueue.set(key, { paper, i, source });
+    const targetLanguage = queuedLanguage ?? translationLanguage;
+    if (
+      aiJob.paper === doc &&
+      aiJob.translationKey === key &&
+      aiJob.targetLanguage === targetLanguage
+    )
+      return;
+    translationQueue.set(translationKey(key, targetLanguage), {
+      paper,
+      i,
+      source,
+      blockKey: key,
+      targetLanguage,
+    });
     updateTranslation(key);
     return;
   }
@@ -1029,16 +1079,27 @@ async function translateWithAI(i, selection, range, target) {
       (!isSelection && flow.blocks.get(key)?.source !== source)
     )
       return;
+    // The user can still change the language in the connection dialog.
+    // Once started, all segments and retries must keep the same language.
+    const targetLanguage = queuedLanguage ?? translationLanguage;
+    const storageKey = translationKey(key, targetLanguage);
+    const languageName = Translation.languages[targetLanguage];
     const drafts = (paper.translationDrafts ??= {});
-    const draft = Translation.prepare(source, drafts[key], !isSelection);
+    const draft = Translation.prepare(
+      source,
+      drafts[storageKey],
+      !isSelection,
+      targetLanguage,
+    );
     draft.paragraph = !isSelection;
     draft.i = i;
     draft.range = range;
     delete draft.issue;
-    drafts[key] = draft;
+    drafts[storageKey] = draft;
     save();
     await aiRun("translate", async (job) => {
       job.translationKey = key;
+      job.targetLanguage = targetLanguage;
       job.draft = draft;
       if (isSelection) {
         aiShowAsk = true;
@@ -1071,7 +1132,7 @@ async function translateWithAI(i, selection, range, target) {
           ? Math.min(0.94, 0.18 + (0.76 * count) / Math.max(1, current * 0.55))
           : 0.08;
         aiProgress(
-          label,
+          label + " · " + languageName,
           Math.min(0.98, (confirmed + current * fraction) / size),
           true,
         );
@@ -1085,7 +1146,7 @@ async function translateWithAI(i, selection, range, target) {
       verifyPaper(job);
       if (!isSelection && flow.blocks.get(key)?.source !== source)
         throw Error("段落已重新整理，請再選一次。");
-      delete drafts[key];
+      delete drafts[storageKey];
       if (isSelection) {
         const refs =
           range?.layer === 1 &&
@@ -1095,11 +1156,13 @@ async function translateWithAI(i, selection, range, target) {
             : Evidence.selection(doc, i, source, range);
         aiData().chat.unshift({
           q:
+            languageName +
             "翻譯「" +
             source.slice(0, 150) +
             (source.length > 150 ? "…" : "") +
             "」",
           a: text,
+          targetLanguage,
           provider: "gemini",
           refs,
         });
@@ -1108,13 +1171,20 @@ async function translateWithAI(i, selection, range, target) {
       } else {
         // Page coordinates remain immutable. One translation belongs to one
         // complete paragraph, regardless of the active reading mode.
-        storeParagraph(flow.blocks.get(key), text);
-        foldedTranslations.delete(key);
-        openedTranslations.add(key);
-        if (raw || !$("#translation-" + key)) toast("已儲存段落譯文。");
+        storeParagraph(flow.blocks.get(key), text, targetLanguage);
+        if (targetLanguage === translationLanguage) {
+          foldedTranslations.delete(key);
+          openedTranslations.add(key);
+        }
+        if (
+          targetLanguage !== translationLanguage ||
+          raw ||
+          !$("#translation-" + key)
+        )
+          toast("已儲存" + languageName + "譯文。");
       }
       save();
-      aiProgress("翻譯完成", 1);
+      aiProgress(languageName + "翻譯完成", 1);
     });
   });
 }

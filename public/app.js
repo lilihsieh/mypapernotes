@@ -41,8 +41,10 @@ const narrow = () => innerWidth <= 1120,
   mobile = () => innerWidth <= 840,
   hidden = (s) => document.body.classList.contains("hide" + s);
 function toggle(s) {
+  const where = visiblePosition();
   document.body.classList.toggle("hide" + s);
   tools();
+  restorePosition(where);
 }
 function layout() {
   document.body.classList.toggle("hideleft", narrow());
@@ -103,6 +105,9 @@ function save() {
 }
 async function startLibrary() {
   Shelf.init();
+  translationLanguage = Translation.language(
+    readPreference("margin.translationLanguage"),
+  );
   updateProfileTitle();
   aiLabel();
   let work;
@@ -154,7 +159,7 @@ function listenTo(button) {
   if (current?.key === key && current.translated === translated)
     return speaker.toggle();
   const text = translated ? translatedParagraph(block) : block.source;
-  speaker.start(key, text, translated);
+  speaker.start(key, text, translated, translationLanguage);
 }
 function changeSpeechRate(value) {
   speaker.setRate(Number(value));
@@ -247,9 +252,13 @@ function showPlayback(state) {
 $("#readRate").innerHTML = ParagraphSpeech.rates
   .map((v) => '<option value="' + v + '">' + v + "×</option>")
   .join("");
-window.addEventListener("pagehide", () => speaker.stop());
+window.addEventListener("pagehide", () => {
+  speaker.stop();
+  if (!Shelf.isHome()) Notebook.stash();
+});
 
 function openDoc(obj) {
+  if (doc && !Shelf.isHome()) Notebook.stash();
   Shelf.enterReader(obj.id);
   obj.lastOpened = Date.now();
   if (db)
@@ -268,7 +277,7 @@ function openDoc(obj) {
   aiShowAsk = true;
   area.scrollTop = 0;
   doc = obj;
-  memoBinding = null;
+  Notebook.open();
   clearSelection();
   const migrated = Annotations.migrate(doc);
   if (migrated.changed) save();
@@ -780,7 +789,7 @@ function rootText(i, layer, s, e, attributes = "", block) {
     '" data-end="' +
     e +
     '" ' +
-    (block ? 'data-block="' + block + '" ' : "") +
+    (block ? 'data-block="' + E(block) + '" ' : "") +
     attributes +
     ">" +
     inkFor(i, layer, block, s, e) +
@@ -804,8 +813,13 @@ function listenButton(key, translation = false) {
   );
 }
 function translatedText(i, text, key, voiceKey) {
+  const language = Translation.language(
+    doc.paragraphTranslations?.[key]?.targetLanguage,
+  );
   return (
-    '<div class="zh"><div class="paper-text translation">' +
+    '<div class="zh"><div class="paper-text translation" lang="' +
+    language +
+    '" dir="auto">' +
     rootText(i, 2, 0, text.length, "", key) +
     "</div>" +
     (voiceKey ? listenButton(voiceKey, true) : "") +
@@ -1116,12 +1130,47 @@ function draw() {
   syncSpeech();
   readingProgress();
 }
+function translationLanguageField(autoSave = true) {
+  return (
+    '<label class="translation-language">AI 翻譯語言<select name="translationLanguage"' +
+    (autoSave ? ' onchange="setTranslationLanguage(this.value)"' : "") +
+    ">" +
+    Object.entries(Translation.languages)
+      .map(
+        ([code, label]) =>
+          '<option value="' +
+          code +
+          '"' +
+          (code === translationLanguage ? " selected" : "") +
+          ">" +
+          label +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>"
+  );
+}
+function setTranslationLanguage(code) {
+  const next = Translation.language(code);
+  if (next === translationLanguage) return;
+  savePreference("margin.translationLanguage", next);
+  translationLanguage = next;
+  if (!doc || Shelf.isHome()) return;
+  if (speaker.current?.translated) speaker.stop();
+  if (!raw) {
+    const where = visiblePosition();
+    draw();
+    restorePosition(where);
+  }
+  updateTranslation();
+}
 function modes() {
   modal(
     "Reading mode",
     B("book-open", "Original · 原文", "switchMode(1)") +
-      B("languages", "Bilingual · 中英對照", "switchMode(0)") +
-      '<small class="paragraph-hint">點段落旁的翻譯圖示，就能翻譯該段。中英對照會展開已儲存的譯文。</small>' +
+      B("languages", "Bilingual · 雙語對照", "switchMode(0)") +
+      translationLanguageField() +
+      '<small class="paragraph-hint">點段落旁的翻譯圖示，或反白文字後選「翻譯」。雙語對照會展開所選語言的已存譯文。</small>' +
       B("file-text", "PDF · 保留圖表排版", "showPDF()") +
       "<hr>" +
       B("", "Aa　閱讀排版 · 字級、行距與字距", "d.close();typePanel()"),
@@ -1299,7 +1348,8 @@ function relation() {
 }
 function side(n = tab) {
   if (!doc) return;
-  if (n !== 1) memoBinding = null;
+  const returningToNotes = n === 1 && tab !== 1;
+  if (tab === 1) Notebook.capture();
   tab = n;
   $("#tabs").innerHTML =
     ["Research", "Notes", "Ask"]
@@ -1318,42 +1368,8 @@ function side(n = tab) {
       : n === 1
         ? '<div class="row spread"><h3>Notes & highlights</h3>' +
           B("download", "", "exportNotes()", "", "Export") +
-          '</div><div class="reader-description"></div><div id="memoContext"></div><textarea id=memo aria-label="頁面或選取段落的筆記" placeholder="寫下這一頁的想法，或先反白內文來連結筆記…"></textarea>' +
-          B("plus", "Add note", "addNote()", "green") +
-          doc.notes
-            .map(
-              (a, i) =>
-                '<div class="card entry note-card">' +
-                (a.quote
-                  ? '<button class="note-quote" onclick="' +
-                    (a.ranges?.some((r) => Annotations.valid(doc, r))
-                      ? "showEntry(0," + i + ")"
-                      : "pickPosition(0," + i + ")") +
-                    '"><mark class="' +
-                    Annotations.color(a.color) +
-                    '">' +
-                    E(a.quote) +
-                    "</mark></button>"
-                  : "") +
-                '<div class="break">' +
-                E(a.t) +
-                "</div>" +
-                '<div class="row entry-actions">' +
-                notePosition(0, i) +
-                (a.muted
-                  ? B(
-                      "highlighter",
-                      "",
-                      "restoreInk(" + i + ")",
-                      "",
-                      "恢復畫線",
-                    )
-                  : "") +
-                B("pencil", "", "editNote(" + i + ")", "", "編輯筆記") +
-                B("trash-2", "", "removeItem(0," + i + ")", "", "刪除筆記") +
-                "</div></div>",
-            )
-            .join("") +
+          '</div><div class="reader-description"></div>' +
+          Notebook.html() +
           "<hr><small>點選引文可回到標記位置。點內文的畫線能換色或移除。</small>" +
           doc.marks
             .map(
@@ -1387,10 +1403,9 @@ function side(n = tab) {
               .join("") +
             relation();
   if (n === 1) {
-    showMemoContext();
     Shelf.updateDescription();
-  }
-  $("#side").scrollTop = 0;
+    Notebook.restore(returningToNotes);
+  } else $("#side").scrollTop = 0;
 }
 function updateProfileTitle() {
   const name = readPreference("margin.profileName");
@@ -1404,7 +1419,8 @@ function profileSettings(section = "profile") {
       ? ""
       : '<label class="shelf-field">顯示名稱<input name="profileName" maxlength="40" placeholder="輸入暱稱" value="' +
         E(readPreference("margin.profileName")) +
-        '"></label>') +
+        '"></label>' +
+        translationLanguageField(false)) +
       '<label class="describe-label">研究方向<textarea name="topic" aria-describedby="topicHelp" placeholder="輸入研究方向或英文關鍵字">' +
       E(topic) +
       '</textarea></label><small class="describe-help" id="topicHelp">啟用 AI 後，可分析論文與研究方向的關聯。</small>',
@@ -1425,11 +1441,12 @@ function profileSettings(section = "profile") {
           throw Error("無法儲存研究方向，請檢查瀏覽器的儲存空間與權限。");
         topic = nextTopic;
       }
+      if (!focusOnly) setTranslationLanguage(elements.translationLanguage.value);
       d.close();
       if (!Shelf.isHome() && (focusOnly || changed)) {
         side();
         if (hidden("right")) toggle("right");
-        $("#side").scrollTop = $("#side").scrollHeight;
+        if (tab !== 1) $("#side").scrollTop = $("#side").scrollHeight;
       }
       toast(focusOnly ? "已儲存研究方向。" : "已儲存 Profile 設定。");
     },
@@ -1488,8 +1505,6 @@ function ask(q = $("#query").value.trim()) {
   $("#answers").innerHTML = out || "找不到對應內容，請試試論文中的英文關鍵字。";
 }
 let picked = [],
-  memoBinding = null,
-  editing = null,
   annotationTarget = null,
   selectionTimer,
   draggingText = false;
@@ -1503,7 +1518,7 @@ function clearSelection() {
   pop.hidden = true;
   if (getSelection()?.rangeCount) getSelection().removeAllRanges();
 }
-function palette(shade, inEditor = false) {
+function palette(shade, editorIndex) {
   return (
     '<div class="swatches" role="group" aria-label="畫線顏色">' +
     shadeList
@@ -1519,9 +1534,9 @@ function palette(shade, inEditor = false) {
           '畫線" aria-pressed="' +
           (shade === c) +
           '" onclick="' +
-          (inEditor ? "noteShade" : "highlight") +
-          "(" +
-          n +
+          (editorIndex === undefined
+            ? "highlight(" + n
+            : "Notebook.shade(" + editorIndex + "," + n) +
           ')"><span>' +
           I("check") +
           "</span></button>"
@@ -1577,12 +1592,9 @@ function showPicker(ranges, rect, target = null) {
   const mark = doc.marks.find((m) => Annotations.same(m.ranges, ranges));
   annotationTarget = target || note || mark || null;
   const active = mark || (note && !note.muted);
-  if (!target && !$("#memo")?.value.trim()) {
-    memoBinding = { ranges, color: chosenShade() };
-    showMemoContext();
-  }
+  if (!target) Notebook.suggest(ranges, chosenShade());
   const preview = note
-    ? '<button class="inline-note" onclick="editNote(' +
+    ? '<button class="inline-note" onclick="Notebook.edit(' +
       doc.notes.indexOf(note) +
       ')">' +
       I("notebook-pen") +
@@ -1612,10 +1624,16 @@ function showPicker(ranges, rect, target = null) {
     B(
       "pencil",
       note ? "編輯筆記" : "筆記",
-      "editNote(" + doc.notes.indexOf(note) + ")",
+      "Notebook.edit(" + doc.notes.indexOf(note) + ")",
     ) +
     B("sparkles", "解釋", "aiExplain()") +
-    B("languages", "翻譯", "translateSelection()") +
+    B(
+      "languages",
+      "翻譯",
+      "translateSelection()",
+      "",
+      "翻成" + Translation.languages[translationLanguage],
+    ) +
     remove +
     "</div>";
   pop.hidden = false;
@@ -1687,10 +1705,8 @@ art.addEventListener("click", (ev) => {
 });
 document.addEventListener("pointerdown", (e) => {
   if (!pop.contains(e.target)) {
-    const writing =
-      e.target.closest("#memo,#memoContext,#tabs") ||
-      e.target.closest('button[onclick="addNote()"]');
-    if (!writing && !$("#memo")?.value.trim()) detachMemo();
+    if (!e.target.closest("#noteComposer,#tabs,#readerResize"))
+      Notebook.clearSuggestion();
     pop.hidden = true;
     clearTimeout(selectionTimer);
   }
@@ -1700,23 +1716,18 @@ pop.addEventListener("click", (e) => {
   if (e.target.closest("[data-format]")) return;
   if (e.target.closest("button")) {
     pop.hidden = true;
-    if (!$("#memo")?.value.trim()) detachMemo();
+    Notebook.clearSuggestion();
   }
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !pop.hidden) {
     clearSelection();
-    if (!$("#memo")?.value.trim()) detachMemo();
+    Notebook.clearSuggestion();
     e.preventDefault();
   }
 });
 function refreshNotes() {
-  if (tab !== 1) return;
-  const memo = $("#memo")?.value || "",
-    top = $("#side").scrollTop;
-  side(1);
-  $("#memo").value = memo;
-  $("#side").scrollTop = top;
+  if (tab === 1) side(1);
 }
 function inkChanged() {
   clearSelection();
@@ -1736,119 +1747,6 @@ function eraseInk() {
   Annotations.erase(doc, picked);
   inkChanged();
   toast(hadNote ? "已刪除畫線，筆記保留在 Notes。" : "已刪除畫線");
-}
-function detachMemo() {
-  memoBinding = null;
-  showMemoContext();
-}
-function showMemoContext() {
-  const el = $("#memoContext");
-  if (!el) return;
-  if (!memoBinding) {
-    el.replaceChildren();
-    return;
-  }
-  const { ranges, color } = memoBinding;
-  el.innerHTML =
-    '<div class="row spread"><span><mark class="' +
-    color +
-    '">' +
-    E(Annotations.quote(ranges)) +
-    "</mark></span>" +
-    B("x", "", "detachMemo()", "", "取消連結引文") +
-    "</div>";
-}
-function addNote() {
-  const t = $("#memo").value.trim();
-  if (!t) return;
-  if (memoBinding) {
-    const { ranges, color } = memoBinding;
-    if (!ranges.every((r) => Annotations.valid(doc, r)))
-      return toast("文字已變動，請重新選取。");
-    doc.notes.unshift({
-      t,
-      quote: Annotations.quote(ranges),
-      i: ranges[0].i,
-      ranges,
-      color,
-    });
-    Annotations.apply(doc, ranges, color);
-    detachMemo();
-    toast("已儲存筆記並標記選取文字");
-  } else doc.notes.unshift({ t, i: page });
-  $("#memo").value = "";
-  inkChanged();
-  $("#side").scrollTop = 0;
-}
-function editNote(i = -1) {
-  const old = doc.notes[i],
-    ranges = old ? old.ranges || [] : picked;
-  if (!old && !ranges.length) return;
-  editing = {
-    paper: doc,
-    old,
-    ranges,
-    color: old ? Annotations.color(old.color) : chosenShade(),
-  };
-  const q = old?.quote || Annotations.quote(ranges);
-  clearSelection();
-  modal(
-    old ? "編輯筆記" : "新增筆記",
-    (q
-      ? '<blockquote><mark id="noteQuote" class="' +
-        editing.color +
-        '">' +
-        E(q) +
-        "</mark></blockquote>"
-      : "") +
-      '<textarea id="edit" aria-label="筆記內容" placeholder="寫下你的想法…">' +
-      E(old?.t || "") +
-      "</textarea>" +
-      '<div class="row spread">' +
-      (ranges.length ? palette(editing.color, true) : "<span></span>") +
-      B("check", "儲存筆記", "finishNote()", "green") +
-      "</div>",
-  );
-  d.className = "note-editor";
-  $("#edit").focus();
-}
-function noteShade(n) {
-  editing.color = shadeList[n];
-  editing.restore = true;
-  $("#noteQuote").className = editing.color;
-  d.querySelectorAll(".swatch").forEach((el, k) =>
-    el.setAttribute("aria-pressed", k === n),
-  );
-}
-function finishNote() {
-  const t = $("#edit").value.trim();
-  if (!t) {
-    $("#edit").focus();
-    return;
-  }
-  if (!editing || editing.paper !== doc) return;
-  const { old, ranges, color } = editing;
-  if (old) {
-    old.t = t;
-    old.color = color;
-    if (editing.restore) Annotations.apply(doc, ranges, color);
-  } else {
-    doc.notes.unshift({
-      t,
-      quote: Annotations.quote(ranges),
-      i: ranges[0].i,
-      ranges,
-      color,
-    });
-    Annotations.apply(doc, ranges, color);
-  }
-  editing = null;
-  d.close();
-  inkChanged();
-  if (!old && tab === 1) $("#side").scrollTop = 0;
-  toast(
-    ranges.length && !old?.muted ? "已儲存筆記並標記選取文字" : "已儲存筆記",
-  );
 }
 function reveal(i) {
   if (hidden("right")) toggle("right");
@@ -1881,6 +1779,27 @@ function notePosition(m, i) {
     "查看標記位置",
   );
 }
+function revealTranslationMark(r) {
+  const prior = document.getElementById("prior-" + (r.block || r.i));
+  if (prior) {
+    prior.open = true;
+    return;
+  }
+  const item = doc.paragraphTranslations?.[r.block];
+  const language = Translation.language(item?.targetLanguage);
+  if (!item || language === translationLanguage) return;
+  // A note can point into another language. Show that text just for this
+  // visit without changing the reader's preferred target for future requests.
+  const panel = document.getElementById("translation-" + (item.owner || r.block));
+  panel?.insertAdjacentHTML(
+    "beforeend",
+    '<details class="prior-translation" open><summary>' +
+      Translation.languages[language] +
+      "譯文中的標記</summary>" +
+      translatedText(r.i, item.text, r.block) +
+      "</details>",
+  );
+}
 function showEntry(m, i) {
   const entry = storedEntry(m, i),
     r = entry?.ranges?.find((r) => Annotations.valid(doc, r));
@@ -1899,9 +1818,7 @@ function showEntry(m, i) {
   if (r.layer === 1 && (r.s < layout?.start || r.s >= layout?.end))
     byPage = true;
   draw();
-  if (r.block && $("#prior-" + r.block)) $("#prior-" + r.block).open = true;
-  if (!r.block && r.layer === 2 && $("#prior-" + r.i))
-    $("#prior-" + r.i).open = true;
+  if (r.layer === 2) revealTranslationMark(r);
   jump(r.i, false);
   const el = art.querySelector('[data-ink~="' + (m ? "m" : "n") + i + '"]');
   if (el) {
@@ -2266,10 +2183,14 @@ function translateSelection() {
     t = selected;
   return translateWithAI(i, t, picked[0]);
 }
+let readerWidth = innerWidth;
 window.onresize = () => {
-  if (Shelf.isHome()) return;
-  if (narrow()) document.body.classList.add("hideleft");
-  if (mobile()) document.body.classList.add("hideright");
+  const previous = readerWidth;
+  readerWidth = innerWidth;
+  if (Shelf.isHome() || previous === readerWidth) return;
+  // A phone keyboard changes the viewport height while editing in Notes.
+  if (previous > 1120 && narrow()) document.body.classList.add("hideleft");
+  if (previous > 840 && mobile()) document.body.classList.add("hideright");
   tools();
 };
 
