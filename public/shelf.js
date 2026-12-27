@@ -109,6 +109,7 @@ const Shelf = (() => {
     $("#shelfDrop").hidden = true;
   }
   async function showHome() {
+    loads++;
     closeMenu();
     if (doc && !isHome()) Notebook.stash();
     d.close();

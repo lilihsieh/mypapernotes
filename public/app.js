@@ -129,6 +129,7 @@ async function startLibrary() {
     await Shelf.refresh();
     clearTimeout(loading);
     work?.done("論文已就緒");
+    repairLibrary();
   } catch {
     clearTimeout(loading);
     work?.stop();
@@ -141,6 +142,18 @@ async function startLibrary() {
     settingsAI();
 }
 queueMicrotask(startLibrary);
+// Only Safari stored wrong PDFs, and only until this version.
+async function repairLibrary() {
+  if (!/^Apple/.test(navigator.vendor) || readPreference("margin.filesChecked"))
+    return;
+  try {
+    const count = await navigator.locks.request("margin-repair", () =>
+      MarginBackup.repair(db),
+    );
+    savePreference("margin.filesChecked", "1");
+    if (count) toast("已修復 " + count + " 篇論文的 PDF 檔案。");
+  } catch {}
+}
 
 const speaker = ParagraphSpeech.create({
   engine: window.speechSynthesis,
@@ -1992,22 +2005,28 @@ function exportNotes() {
 function library() {
   return Shelf.home();
 }
+let loads = 0;
 function loadDoc(id, at = null) {
   if (!db || !id) return Shelf.home();
+  const turn = ++loads;
   const work = localTask("load", "開啟論文", d.open ? d : $("#paperTasks"));
   const r = store().get(id);
   r.onerror = () => {
     work.stop();
     toast("無法讀取論文");
   };
-  r.onsuccess = () => {
+  r.onsuccess = async () => {
     if (!r.result) {
       work.stop();
       toast("找不到這篇論文，可能已經刪除。");
       return Shelf.refresh();
     }
+    // Without its PDF, a paper still has its text and notes.
+    const paper = await MarginBackup.load(r.result).catch(() => r.result);
+    // The reader may have opened another paper or gone home in the meantime.
+    if (turn !== loads) return work.stop();
     work.done("論文已開啟");
-    openDoc(r.result);
+    openDoc(paper);
     if (at !== null) jump(at);
   };
 }
@@ -2070,7 +2089,7 @@ async function importPapers(files, folderId = 0) {
         author = m.Author || "";
       const paper = {
         id: Date.now(),
-        file,
+        file: await Catalog.copyFile(file),
         title,
         author,
         parts,

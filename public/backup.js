@@ -38,6 +38,7 @@ const MarginBackup = (() => {
       req(tx.objectStore("descriptions").getAll()),
     ]);
     await finished;
+    for (const paper of docs) paper.file = await ownFile(paper);
     return { docs, folders, descriptions: keys.map((k, i) => [k, values[i]]) };
   }
   function allowedPreferences(settings) {
@@ -81,7 +82,17 @@ const MarginBackup = (() => {
       type: "application/octet-stream",
     });
   }
-  async function decode(file, progress = () => {}) {
+  function download(blob, name) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = name;
+    link.click();
+    // Safari may first ask whether this website can download files, and that
+    // question can stay open for a while.
+    setTimeout(() => URL.revokeObjectURL(link.href), 3600000);
+  }
+  // The papers' details come first, then all PDFs from "start" onwards.
+  async function details(file) {
     const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
     require(header.length === 12 && magic.every((b, i) => header[i] === b));
     const n = new DataView(header.buffer).getUint32(8);
@@ -97,7 +108,70 @@ const MarginBackup = (() => {
         Array.isArray(data.folders) &&
         Array.isArray(data.descriptions),
     );
-    let offset = 12 + n;
+    return { data, start: 12 + n };
+  }
+  // Earlier versions restored papers in Safari with the whole backup file in
+  // place of the PDF. The PDF is still inside, so it can be taken out again.
+  async function ownFile(paper) {
+    let { file } = paper;
+    try {
+      while (file instanceof Blob) {
+        const head = await file.slice(0, magic.length).arrayBuffer();
+        if (new TextDecoder().decode(head) !== "MARGIN1\n") break;
+        const { data, start } = await details(file),
+          text = (record) => record.parts.map((p) => p[1]).join("\n");
+        let end = start;
+        const all = data.docs
+            .filter((p) => p.file)
+            .map((p) => ({ ...p, start: end, end: (end += p.file.size) })),
+          // A second copy of a paper has an id that is not in the backup.
+          alike = all.filter(
+            (p) =>
+              p.file.name === file.name &&
+              p.parts.length === paper.parts.length,
+          ),
+          own =
+            all.find((p) => p.id === paper.id) ||
+            (alike.length === 1
+              ? alike[0]
+              : alike.find((p) => text(p).trim() && text(p) === text(paper)));
+        if (!own) break;
+        file = new File([file.slice(own.start, own.end)], own.file.name, {
+          type: "application/pdf",
+          lastModified: Number(own.file.lastModified) || 0,
+        });
+      }
+    } catch {
+      // Unreadable now. Whoever needs the PDF reports that.
+    }
+    return file;
+  }
+  // The paper as it can be edited and saved.
+  async function load(paper) {
+    if (!(paper.file instanceof Blob)) return paper;
+    return { ...paper, file: await Catalog.copyFile(await ownFile(paper)) };
+  }
+  // Puts the right PDFs back into the database and returns how many there were.
+  async function repair(db) {
+    const docs = (mode) => db.transaction("docs", mode).objectStore("docs");
+    let count = 0;
+    for (const id of await req(docs("readonly").getAllKeys())) {
+      const paper = await req(docs("readonly").get(id));
+      if (!paper || (await ownFile(paper)) === paper.file) continue;
+      const { file } = await load(paper),
+        store = docs("readwrite"),
+        finished = done(store.transaction);
+      store.get(id).onsuccess = (e) => {
+        if (e.target.result) store.put({ ...e.target.result, file });
+      };
+      await finished;
+      count++;
+    }
+    return count;
+  }
+  async function decode(file, progress = () => {}) {
+    const { data, start } = await details(file);
+    let offset = start;
     const ids = new Set(),
       folderIds = new Set();
     for (const record of data.docs) {
@@ -131,17 +205,22 @@ const MarginBackup = (() => {
           meta.size <= file.size - offset &&
           typeof meta.name === "string",
       );
-      const pdf = file.slice(offset, offset + meta.size, "application/pdf");
-      // A PDF signature can occur within the first 1024 bytes.
-      require(
-        new TextDecoder()
-          .decode(await pdf.slice(0, 1024).arrayBuffer())
-          .includes("%PDF-"),
+      record.file = new File(
+        [file.slice(offset, offset + meta.size, "application/pdf")],
+        meta.name,
+        {
+          type: "application/pdf",
+          lastModified: Number(meta.lastModified) || 0,
+        },
       );
-      record.file = new File([pdf], meta.name, {
-        type: "application/pdf",
-        lastModified: Number(meta.lastModified) || 0,
-      });
+      record.file = await ownFile(record);
+      // A PDF signature can occur within the first 1024 bytes.
+      const first = await record.file
+        .slice(0, 1024)
+        .arrayBuffer()
+        .catch(() => null);
+      if (!first || !new TextDecoder().decode(first).includes("%PDF-"))
+        throw Error("「" + record.title + "」的 PDF 檔案讀不到或不完整。");
       offset += meta.size;
       progress(offset / file.size);
     }
@@ -177,6 +256,8 @@ const MarginBackup = (() => {
     return data;
   }
   async function merge(db, data) {
+    const loaded = [];
+    for (const paper of data.docs) loaded.push(await load(paper));
     // All writes commit together. Existing papers, annotations and folders are never overwritten.
     const tx = db.transaction(
         ["docs", "summaries", "folders", "descriptions"],
@@ -198,7 +279,7 @@ const MarginBackup = (() => {
         newIds = new Map();
       let next = Date.now(),
         copies = 0;
-      for (const record of data.docs) {
+      for (const record of loaded) {
         let id = record.id;
         if (taken.has(id) || id < 0) {
           copies++;
@@ -245,5 +326,14 @@ const MarginBackup = (() => {
       throw e;
     }
   }
-  return { prefs, snapshot, encode, decode, merge };
+  return {
+    prefs,
+    snapshot,
+    encode,
+    download,
+    decode,
+    merge,
+    load,
+    repair,
+  };
 })();

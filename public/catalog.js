@@ -108,6 +108,16 @@ const Catalog = (() => {
       req.onerror = () => reject(req.error);
     });
   }
+  // Safari stops being able to read a file from its database once that record
+  // is saved again, and the next save then fails. Given a part of a file, it
+  // stores the whole file. A copy in memory has neither problem, so every paper
+  // gets one before it is saved.
+  async function copyFile(file) {
+    return new File([await file.arrayBuffer()], file.name, {
+      type: file.type,
+      lastModified: file.lastModified,
+    });
+  }
   // The automatic backup listens for changes that belong in a backup. Turning
   // a page is not one of them, because every backup contains all the PDFs.
   let changed = () => {};
@@ -353,6 +363,7 @@ const Catalog = (() => {
     normalize,
     matchesColor,
     summary,
+    copyFile,
     open,
     browse,
     describe,

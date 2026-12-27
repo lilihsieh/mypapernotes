@@ -71,3 +71,63 @@ test("Older text-only records survive a backup even when the original PDF is abs
   assert.equal(restored.docs[0].file, null);
   assert.equal(restored.docs[0].notes[0].t, paper.notes[0].t);
 });
+// Safari's database keeps the whole source when it is given a part of a file.
+const stored = (record, blob) => ({
+  ...record,
+  file: new File([blob], record.file.name, { type: "application/pdf" }),
+});
+const pdf = (text, name = "main.pdf") =>
+  new File(["%PDF-1.7\n" + text], name, { type: "application/pdf" });
+const library = [
+  { ...paper, id: 21, title: "One", file: pdf("first"), parts: [["1", "a"]] },
+  { ...paper, id: 22, title: "Two", file: pdf("second"), parts: [["1", "b"]] },
+  { ...paper, id: 23, title: "Scan", file: pdf("third"), parts: [["1", ""]] },
+  { ...paper, id: 24, title: "Copy", file: pdf("fourth"), parts: [["1", ""]] },
+];
+const all = { docs: library, folders: [], descriptions: [] };
+test("Papers that Safari stored with the whole backup file get their own PDF back", async () => {
+  const blob = backup.encode(all),
+    text = async (record) => (await backup.load(record)).file.text();
+  for (const record of library) {
+    assert.equal(await text(stored(record, blob)), await record.file.text());
+    assert.equal(await text(record), await record.file.text());
+  }
+  // A second copy has another id, and "main.pdf" is a very common name.
+  const copy = (n) => stored({ ...library[n], id: 900 + n }, blob);
+  assert.equal(await text(copy(0)), "%PDF-1.7\nfirst");
+  assert.equal(await text(copy(1)), "%PDF-1.7\nsecond");
+  // Two scans without any text cannot be told apart, so nothing is guessed.
+  assert.equal(await text(copy(2)), await blob.text());
+});
+test("A backup made from such papers can be restored after all", async () => {
+  const nested = (docs, blob) => ({
+    ...all,
+    docs: docs.map((record) => stored(record, blob)),
+  });
+  const once = backup.encode(nested(library, backup.encode(all))),
+    twice = backup.encode(nested(library, once));
+  for (const file of [once, twice]) {
+    const { docs } = await backup.decode(file);
+    assert.deepEqual(
+      await Promise.all(docs.map((record) => record.file.text())),
+      await Promise.all(library.map((record) => record.file.text())),
+    );
+    assert.deepEqual(
+      docs.map((record) => record.file.name),
+      library.map((record) => record.file.name),
+    );
+  }
+});
+test("A PDF that cannot be read is named, and is never backed up as if it were fine", async () => {
+  const broken = { ...paper, title: "壞掉的論文", file: new File(["x"], "a") },
+    lost = Object.assign(pdf("gone"), {
+      arrayBuffer: () => Promise.reject(Error("NotFoundError")),
+    });
+  await assert.rejects(
+    backup.decode(backup.encode({ ...all, docs: [...library, broken] })),
+    /壞掉的論文/,
+  );
+  await assert.rejects(backup.load({ ...paper, file: lost }));
+  const { file, ...older } = paper;
+  assert.equal((await backup.load(older)).file, undefined);
+});

@@ -113,6 +113,7 @@ const LibraryTools = (() => {
   async function exportAll() {
     if (working) return;
     working = true;
+    $("#backupWarning").textContent = "";
     const work = localTask("backup", "讀取論文和筆記", d);
     try {
       const data = await MarginBackup.snapshot(db);
@@ -122,16 +123,20 @@ const LibraryTools = (() => {
           .map((k) => [k, readPreference(k)])
           .filter(([, v]) => v !== null),
       );
-      const blob = MarginBackup.encode(data, settings),
-        url = URL.createObjectURL(blob),
-        a = document.createElement("a");
-      a.href = url;
-      a.download =
+      const blob = MarginBackup.encode(data, settings);
+      // An export that cannot be restored would be worse than none.
+      await MarginBackup.decode(blob).catch((e) => {
+        throw Error(
+          e.message +
+            "這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。",
+        );
+      });
+      MarginBackup.download(
+        blob,
         "Margin-Library-" +
-        new Date().toISOString().slice(0, 10) +
-        ".marginbackup";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
+          new Date().toISOString().slice(0, 10) +
+          ".marginbackup",
+      );
       const missing = data.docs.filter(
         (p) => !(p.file instanceof Blob) || !p.file.size,
       ).length;
@@ -144,7 +149,10 @@ const LibraryTools = (() => {
       }
     } catch (e) {
       work.stop();
-      toast(e.message || "無法建立備份。");
+      const note = $("#backupWarning"),
+        message = e.message || "無法建立備份。";
+      if (note) note.textContent = message;
+      else toast(message);
     } finally {
       working = false;
     }

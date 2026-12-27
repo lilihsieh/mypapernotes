@@ -6,7 +6,7 @@ const load = (path, name, scope = {}) =>
     ...Object.keys(scope),
     readFileSync(path, "utf8") + "\nreturn " + name,
   )(...Object.values(scope));
-const { store, gap } = load("public/auto-backup.js", "AutoBackup", {
+const { store, wait } = load("public/auto-backup.js", "AutoBackup", {
   window: {},
   navigator: { language: "zh-TW" },
   queueMicrotask() {},
@@ -123,9 +123,64 @@ test("After a crash the unfinished file is completed the same day, or cleared on
     assert.equal(await folder.at.get(file(left[0])).text(), "complete");
   }
 });
-test("Larger libraries are written less often, but at least every half hour", () => {
-  const minutes = (mb) => gap(mb * 1048576) / 60000;
-  assert.deepEqual([0, 5, 100, 5000].map(minutes), [1, 1, 5, 30]);
+const minute = 60000,
+  hour = 60 * minute,
+  noon = Date.UTC(2026, 11, 28, 12),
+  ago = (time) => noon - time;
+test("A folder gets a backup seconds after a change. Large libraries wait longer, up to half an hour", () => {
+  const next = (state, hidden) => wait({ folder: {}, ...state }, hidden, noon),
+    just = { since: noon, latest: noon },
+    after = (mb) =>
+      next({ ...just, tried: { time: noon, size: mb * 1048576 } }) / minute;
+  assert.equal(next(just), 15000);
+  assert.equal(next(just, true), 15000);
+  assert.equal(next({ since: ago(3 * minute), latest: noon }), 0);
+  assert.deepEqual([0, 5, 100, 5000].map(after), [1, 1, 5, 30]);
+});
+test("Downloads wait for a break in the work and stay hours apart", () => {
+  const next = (state, hidden) => wait(state, hidden, noon),
+    just = { since: noon, latest: noon },
+    after = (mb) =>
+      next({ ...just, tried: { time: noon, size: mb * 1048576 } }) / hour;
+  assert.equal(next(just), 10 * minute);
+  assert.equal(next(just, true), 3 * minute);
+  assert.equal(next({ since: ago(hour), latest: ago(4 * minute) }, true), 0);
+  // Someone who never pauses still gets one after three hours.
+  assert.equal(next({ since: ago(2 * hour), latest: noon }), 10 * minute);
+  assert.equal(next({ since: ago(3 * hour), latest: noon }), 0);
+  assert.deepEqual([0, 5, 50, 100, 5000].map(after), [3, 3, 12, 24, 24]);
+});
+test("Work left over from an earlier visit is backed up right away and does not delay today's backup", () => {
+  const yesterday = ago(20 * hour),
+    size = 5 * 1048576;
+  assert.equal(
+    wait(
+      {
+        since: yesterday,
+        latest: yesterday,
+        tried: { time: ago(24 * hour), size },
+      },
+      false,
+      noon,
+    ),
+    0,
+  );
+  // That backup only covers the work until yesterday.
+  assert.equal(
+    wait(
+      { since: noon, latest: noon, tried: { time: yesterday, size } },
+      false,
+      noon,
+    ),
+    10 * minute,
+  );
+});
+test("A computer clock that was set back never stops the backups", () => {
+  const later = noon + 1000 * hour,
+    state = { since: later, latest: later, tried: { time: later, size: 1e9 } };
+  assert.equal(wait(state, false, noon), 0);
+  assert.equal(wait({ ...state, folder: {} }, false, noon), 0);
+  assert.equal(wait({}, false, noon), 0);
 });
 test("Changes to papers, notes and folders ask for a backup. Opening a paper and turning pages do not", async () => {
   const Catalog = load("public/catalog.js", "Catalog"),

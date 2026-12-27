@@ -1,18 +1,34 @@
-// Automatic backups, the way Word does it. Shortly after papers or notes change,
-// a complete .marginbackup is written into a folder on the reader's computer.
-// Only desktop Chrome and Edge let a website do that. The folder and the list of
-// files written here live in a small database of their own, so the papers'
-// database never has to change for this.
+// Automatic backups, the way Word does it. Desktop Chrome and Edge let a website
+// write into a folder: a complete .marginbackup appears there shortly after
+// papers or notes change, and old ones are cleared away. Safari and Firefox do
+// not allow that, but a website may start a download. There, a complete backup
+// arrives in Downloads when the reader takes a break. The settings live in a
+// small database of their own, so the papers' database never has to change.
 const AutoBackup = (() => {
-  const supported = typeof window.showDirectoryPicker === "function",
+  const folders = typeof window.showDirectoryPicker === "function",
     access = { mode: "readwrite" },
     keep = 5,
     minute = 60000,
-    quiet = 15000,
-    longest = 3 * minute;
+    hour = 60 * minute,
+    within = (low, value, high) => Math.min(high, Math.max(low, value));
+  // A backup follows a pause in the changes, a shorter one once the page is out
+  // of sight, and never comes later than "longest" after the first change. Each
+  // one contains all PDFs, so the gap between two of them grows with their size.
+  const often = {
+    pause: 15000,
+    away: 15000,
+    longest: 3 * minute,
+    gap: (mb) => within(1, mb / 20, 30) * minute,
+  };
+  // Downloads pile up, because a website cannot delete them.
+  const seldom = {
+    pause: 10 * minute,
+    away: 3 * minute,
+    longest: 3 * hour,
+    gap: (mb) => within(3, (mb * 24) / 100, 24) * hour,
+  };
   let link,
     timer,
-    since = 0,
     working = 0,
     drawing = 0,
     refocus = false;
@@ -45,21 +61,43 @@ const AutoBackup = (() => {
       state.getAllKeys(),
       state.getAll(),
     ]);
-    return Object.fromEntries(keys.result.map((k, i) => [k, values.result[i]]));
+    const state = Object.fromEntries(
+      keys.result.map((k, i) => [k, values.result[i]]),
+    );
+    return { ...state, on: !!(state.folder || state.downloads) };
   }
   const put = (values) =>
     transact("readwrite", (state) => {
       for (const [key, value] of Object.entries(values)) state.put(value, key);
     });
 
-  // Every backup contains all PDFs, so a large library is written less often.
-  const gap = (size) => Math.min(30, Math.max(1, size / 20971520)) * minute;
+  // Milliseconds until the next automatic backup. A time in the future means
+  // that the computer's clock was set back, so it no longer counts.
+  function wait(
+    { folder, since = 0, latest = 0, tried },
+    hidden,
+    now = Date.now(),
+  ) {
+    const pace = folder ? often : seldom,
+      left = (time, delay) => (time > now ? 0 : time + delay - now);
+    return Math.max(
+      0,
+      Math.min(
+        left(latest, hidden ? pace.away : pace.pause),
+        left(since, pace.longest),
+      ),
+      tried ? left(tried.time, pace.gap(tried.size / 1048576)) : 0,
+    );
+  }
+  const two = (n) => String(n).padStart(2, "0");
   const today = () => {
     const date = new Date();
     return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-      .map((n) => String(n).padStart(2, "0"))
+      .map(two)
       .join("-");
   };
+  const clock = (date, mark) =>
+    two(date.getHours()) + mark + two(date.getMinutes());
   async function sizeOf(folder, name) {
     try {
       return (await (await folder.getFileHandle(name)).getFile()).size;
@@ -123,14 +161,20 @@ const AutoBackup = (() => {
   }
 
   async function backup(manual) {
-    const { folder, files = [], change, kept, last } = await read();
-    if (!folder || (!manual && change === kept)) return "current";
-    if ((await folder.queryPermission(access)) !== "granted") return "paused";
-    await put({ tried: { time: Date.now(), size: last?.size || 0 } });
+    const state = await read(),
+      { folder, files = [], change, latest = 0, last, copies = 0 } = state,
+      now = Date.now();
+    if (!state.on) return "current";
+    if (!manual && (change === state.kept || wait(state, document.hidden)))
+      return "current";
+    if (folder && (await folder.queryPermission(access)) !== "granted")
+      return "paused";
+    // Noted first, so a backup that crashes the page is not repeated at once.
+    await put({ since: now, tried: { time: now, size: last?.size || 0 } });
     const data = await MarginBackup.snapshot(db);
     // An empty library must never push out a backup that has papers in it.
     if (!data.docs.length) {
-      await put({ kept: change });
+      await put({ kept: change, tried: null });
       return "empty";
     }
     const blob = MarginBackup.encode(
@@ -143,26 +187,42 @@ const AutoBackup = (() => {
     } catch (e) {
       throw Object.assign(Error(e.message), { name: "BadBackup" });
     }
-    const list = await store(folder, files, blob, today(), (files) =>
-      put({ files }),
-    );
-    const now = { time: Date.now(), size: blob.size };
+    if (folder)
+      await put({
+        files: await store(folder, files, blob, today(), (files) =>
+          put({ files }),
+        ),
+      });
+    else
+      MarginBackup.download(
+        blob,
+        "Margin-自動備份-" +
+          today() +
+          "-" +
+          clock(new Date(), "") +
+          ".marginbackup",
+      );
     await put({
-      files: list,
       kept: change,
-      last: now,
-      tried: now,
+      last: { time: Date.now(), size: blob.size },
+      // The gap counts from the newest change in this backup, so catching up on
+      // an earlier visit does not hold back the work of this one.
+      tried: { time: latest, size: blob.size },
       problem: "",
+      copies: copies + 1,
     });
-    return "saved";
+    return folder ? "saved" : "downloaded";
   }
   async function explain(error, folder) {
     if (error.name === "BadBackup")
-      return "有論文資料不完整，存成備份會無法還原，所以這次沒有存檔。之前的備份都還在。";
+      return (
+        error.message +
+        "這份備份會無法還原，所以這次沒有存檔。之前的備份都還在。請重新打開瀏覽器再試。"
+      );
     if (error.name === "QuotaExceededError")
       return "電腦的可用空間不夠。請清出空間，再按「再試一次」。";
     try {
-      for await (const _ of folder.keys()) break;
+      if (folder) for await (const _ of folder.keys()) break;
     } catch {
       return (
         "無法開啟「" +
@@ -189,32 +249,37 @@ const AutoBackup = (() => {
       await report(error).catch(() => {});
     }
     working--;
-    since = 0;
     draw();
+    if (result === "downloaded") toast("正在下載備份檔。");
     if (manual && result === "saved") toast("備份完成。");
     if (manual && result === "empty") toast("還沒有論文可以備份。");
     // After a failure, wait for the next change, the next visit or the button.
     if (result !== "failed" && result !== "paused") plan().catch(() => {});
   }
-  async function plan(wait = quiet) {
-    const { folder, change, kept, tried } = await read();
+  // Behind a button, which may be clicked twice.
+  async function save() {
+    if (!working) await run(true);
+  }
+  async function plan() {
+    const state = await read();
     clearTimeout(timer);
-    if (!folder || change === kept) return;
-    const now = Date.now(),
-      next = tried ? Math.min(tried.time, now) + gap(tried.size) : now;
-    since ||= now;
-    timer = setTimeout(
-      run,
-      Math.max(0, next - now, Math.min(wait, since + longest - now)),
-    );
+    if (!state.on || state.change === state.kept) return;
+    // Never at once, because the page may just be opening or closing.
+    timer = setTimeout(run, Math.max(5000, wait(state, document.hidden)));
   }
   // A mark in the database also covers a tab that closes before the backup:
   // the next visit then catches up.
   async function changed() {
-    if (!supported) return;
     try {
-      if (!(await read()).folder) return;
-      await put({ change: crypto.randomUUID() });
+      const { on, change, kept, since } = await read(),
+        time = Date.now();
+      if (!on) return;
+      await put({
+        change: crypto.randomUUID(),
+        since: change === kept ? time : since || time,
+        latest: time,
+      });
+      draw();
       await plan();
     } catch {}
   }
@@ -245,6 +310,19 @@ const AutoBackup = (() => {
     });
     await run(true);
   }
+  // The first download follows a click, so the browser asks its question then.
+  async function start() {
+    if (working) return;
+    working++;
+    try {
+      await alone(() => put({ downloads: true, change: crypto.randomUUID() }));
+    } catch {
+      return toast("無法開啟自動備份，請檢查瀏覽器的儲存空間。");
+    } finally {
+      working--;
+    }
+    await run(true);
+  }
   // Chrome only shows its question in response to a click.
   async function resume() {
     const { folder } = await read(),
@@ -256,7 +334,7 @@ const AutoBackup = (() => {
   async function stop() {
     clearTimeout(timer);
     await alone(() => transact("readwrite", (state) => state.clear()));
-    toast("已關閉自動備份，資料夾裡的備份檔會留著。");
+    toast("已關閉自動備份，存好的備份檔會留著。");
     draw();
   }
 
@@ -271,24 +349,40 @@ const AutoBackup = (() => {
       (["今天", "昨天"][days] ||
         date.getMonth() + 1 + " 月 " + date.getDate() + " 日") +
       " " +
-      [date.getHours(), date.getMinutes()]
-        .map((n) => String(n).padStart(2, "0"))
-        .join(":")
+      clock(date, ":")
     );
   };
   const button = {
     choose: () => B("folder", "選擇備份資料夾", "AutoBackup.choose()", "green"),
-    now: () => B("download", "立即備份", "AutoBackup.run(true)", "green"),
-    again: () => B("download", "再試一次", "AutoBackup.run(true)", "green"),
+    start: () => B("download", "開啟自動備份", "AutoBackup.start()", "green"),
+    save: (style = "green") =>
+      B("download", "立即備份", "AutoBackup.save()", style),
+    again: () => B("download", "再試一次", "AutoBackup.save()", "green"),
     resume: () => B("check", "繼續自動備份", "AutoBackup.resume()", "green"),
     change: () =>
       B("folder", "換資料夾", "AutoBackup.choose()", "shelf-outline"),
     stop: () => B("x", "關閉自動備份", "AutoBackup.stop()", "shelf-outline"),
   };
-  // The wording of the button in Chrome's own question.
-  const always = /^zh/.test(navigator.language)
-    ? "每次造訪時允許"
-    : "Allow on every visit";
+  // The wording of the browser's own buttons and settings.
+  const chinese = /^zh/.test(navigator.language),
+    always = chinese ? "每次造訪時允許" : "Allow on every visit",
+    safari = /^Apple/.test(navigator.vendor);
+  function permission() {
+    if (!safari || navigator.maxTouchPoints)
+      return "請在瀏覽器的設定裡，允許這個網站下載檔案。";
+    const [path, allow] = chinese
+      ? ["「設定」→「網站」→「下載項目」", "允許"]
+      : ["「Settings」→「Websites」→「Downloads」", "Allow"];
+    return (
+      "請打開 Safari 的" +
+      path +
+      "，把 " +
+      E(location.hostname) +
+      " 設為「" +
+      allow +
+      "」。"
+    );
+  }
   const paused = (folder) =>
     "<strong>自動備份暫停了。</strong>瀏覽器要你再同意一次，才能存到「" +
     E(folder.name) +
@@ -296,7 +390,7 @@ const AutoBackup = (() => {
     always +
     "」，之後就不會再問。";
   // The home page stays quiet unless the backup needs the reader.
-  function homeLine(mode, { folder, last, problem }) {
+  function homeLine(mode, { folder, last, problem, change, kept }) {
     if (mode === "paused")
       return "<p>" + paused(folder) + "</p>" + button.resume();
     if (mode === "failed")
@@ -305,25 +399,36 @@ const AutoBackup = (() => {
         E(problem) +
         "</p>" +
         button.again() +
-        button.change()
+        (folder ? button.change() : "")
       );
+    // Downloads can be hours apart, so changes may still be waiting for one.
+    const waiting = !folder && !working && change !== kept;
     return (
-      I("check") +
+      (waiting ? "" : I("check")) +
       "<span>" +
       (working
         ? "正在自動備份…"
         : last
-          ? "上次自動備份：" + when(last.time)
-          : "已開啟自動備份，匯入論文後就會開始") +
-      "</span>"
+          ? (folder ? "上次自動備份：" : "上次下載備份：") +
+            when(last.time) +
+            (waiting ? "，之後有新的變動" : "")
+          : waiting
+            ? "已開啟自動備份，稍後會下載第一份"
+            : "已開啟自動備份，匯入論文後就會開始") +
+      "</span>" +
+      (waiting ? button.save("shelf-outline") : "")
     );
   }
-  function settings(mode, { folder, last, problem, change, kept }) {
-    if (!supported)
+  function settings(mode, state) {
+    const { folder, last, problem, change, kept, copies } = state;
+    if (mode === "off" && !folders)
       return [
-        "這個瀏覽器不讓網站存檔到電腦資料夾，所以不能自動備份。Safari 和 Firefox 都是這樣，電腦版的 Chrome 和 Edge 可以。",
-        "",
-        "想換到 Chrome：先在這裡按「匯出所有論文和筆記」，再用 Chrome 開啟同一個網址，按「還原備份」選剛才的檔案。",
+        "開啟後，論文、筆記或畫線有變動時，網站會自動下載一份完整備份到「下載項目」（Downloads），不用自己匯出。",
+        button.start(),
+        "瀏覽器會先問能不能從這個網站下載，請按「允許」（Allow）。" +
+          (safari
+            ? "太久沒打開的網站，Safari 可能會清掉裡面的資料，所以建議開啟。"
+            : ""),
       ];
     if (mode === "off")
       return [
@@ -331,26 +436,42 @@ const AutoBackup = (() => {
         button.choose(),
         "請先在「文件」（Documents）裡新增一個資料夾，例如「Margin 備份」，再選它。瀏覽器不接受直接選「文件」、「桌面」或「下載項目」。選好後它會問能不能存檔，請允許。",
       ];
-    const [text, main] = {
-      on: [
-        working
-          ? "正在備份…"
-          : last
-            ? "上次備份：" +
-              when(last.time) +
-              " · " +
-              Math.max(0.1, last.size / 1048576).toFixed(1) +
-              " MB" +
-              (change === kept ? "" : "。有新的變動，稍後會自動備份。")
-            : "已開啟，匯入論文後就會開始備份。",
-        button.now(),
-      ],
-      paused: [paused(folder), button.resume()],
-      failed: [
-        "<strong>上次沒有備份成功。</strong>" + E(problem),
-        button.again(),
-      ],
-    }[mode];
+    let text,
+      main = button.save();
+    if (mode === "paused") {
+      text = paused(folder);
+      main = button.resume();
+    } else if (mode === "failed") {
+      text = "<strong>上次沒有備份成功。</strong>" + E(problem);
+      main = button.again();
+    } else if (working) text = "正在備份…";
+    else if (last) {
+      const more =
+        (copies === 1 && !folder
+          ? "請到「下載項目」（Downloads）確認有這個檔案。"
+          : "") + (change === kept ? "" : "有新的變動，稍後會自動備份。");
+      text =
+        "上次備份：" +
+        when(last.time) +
+        " · " +
+        Math.max(0.1, last.size / 1048576).toFixed(1) +
+        " MB" +
+        (more && "。" + more);
+    } else
+      text =
+        change === kept
+          ? "已開啟，匯入論文後就會開始備份。"
+          : "已開啟，稍後會存第一份備份。";
+    if (!folder)
+      return [
+        text,
+        main + button.stop(),
+        "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。<br>沒看到檔案時，" +
+          permission() +
+          (safari
+            ? "<br>太久沒打開的網站，Safari 可能會清掉裡面的資料。長時間不用之前，請先按「立即備份」。"
+            : ""),
+      ];
     return [
       text,
       main + button.change() + button.stop(),
@@ -365,17 +486,17 @@ const AutoBackup = (() => {
     const turn = ++drawing;
     let state = {},
       mode = "off";
-    if (supported)
-      try {
-        state = await read();
-        if (state.folder)
-          mode =
-            (await state.folder.queryPermission(access)) !== "granted"
-              ? "paused"
-              : state.problem && !working
-                ? "failed"
-                : "on";
-      } catch {}
+    try {
+      state = await read();
+      if (state.on)
+        mode =
+          state.folder &&
+          (await state.folder.queryPermission(access)) !== "granted"
+            ? "paused"
+            : state.problem && !working
+              ? "failed"
+              : "on";
+    } catch {}
     if (turn !== drawing) return;
     const line = $("#backupStatus"),
       box = $("#autoBackup");
@@ -401,14 +522,25 @@ const AutoBackup = (() => {
   }
   function init() {
     draw();
-    if (!supported) return;
     Catalog.onChange(changed);
-    // Another tab may have written a backup in the meantime.
     document.addEventListener("visibilitychange", () => {
+      // Another tab may have saved a backup in the meantime.
       if (!document.hidden) draw();
+      plan().catch(() => {});
     });
-    plan(5000).catch(() => {});
+    plan().catch(() => {});
   }
-  return { choose, resume, run, stop, draw, changed, init, store, gap };
+  return {
+    choose,
+    start,
+    resume,
+    save,
+    stop,
+    draw,
+    changed,
+    init,
+    store,
+    wait,
+  };
 })();
 queueMicrotask(AutoBackup.init);
