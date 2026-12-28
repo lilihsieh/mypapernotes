@@ -138,7 +138,7 @@ const Notebook = (() => {
       ? '<div class="row spread"><span><mark class="' +
         Annotations.color(memo.color) + '">' + E(Annotations.quote(memo.ranges)) +
         "</mark></span>" +
-        B("x", "", "Notebook.detach()", "", "取消連結引文") + "</div>"
+        B("x", "", "Notebook.detach()", "", T("取消連結引文")) + "</div>"
       : "";
   }
   function suggest(ranges, color) {
@@ -180,28 +180,33 @@ const Notebook = (() => {
       return (
         '<div class="card entry note-card note-editor" id="note-card-' + i + '">' +
         quote + '<textarea id="note-edit-' + i +
-        '" aria-label="筆記內容" placeholder="寫下你的想法…"></textarea>' +
+        '" aria-label="' + T("筆記內容") +
+        '" placeholder="' + T("寫下你的想法…") + '"></textarea>' +
         '<div class="row">' + (ranges.length ? palette(color, i) : "") +
         '<div class="row note-actions">' +
-        B("", "取消", "Notebook.cancel(" + i + ")") +
-        B("check", "儲存筆記", "Notebook.finish(" + i + ")", "green") +
+        B("", T("取消"), "Notebook.cancel(" + i + ")") +
+        B("check", T("儲存筆記"), "Notebook.finish(" + i + ")", "green") +
         "</div></div></div>"
       );
     return (
       '<div class="card entry note-card">' + quote +
       '<div class="break">' + E(note.t) + '</div><div class="row entry-actions">' +
       notePosition(0, i) +
-      (note.muted ? B("highlighter", "", "restoreInk(" + i + ")", "", "恢復畫線") : "") +
-      B("pencil", "", "Notebook.edit(" + i + ")", "", "編輯筆記") +
-      B("trash-2", "", "removeItem(0," + i + ")", "", "刪除筆記") +
+      (note.muted
+        ? B("highlighter", "", "restoreInk(" + i + ")", "", T("恢復畫線"))
+        : "") +
+      B("pencil", "", "Notebook.edit(" + i + ")", "", T("編輯筆記")) +
+      B("trash-2", "", "removeItem(0," + i + ")", "", T("刪除筆記")) +
       "</div></div>"
     );
   }
   function html() {
     return (
       '<div id="noteComposer"><div id="memoContext"></div>' +
-      '<textarea id="memo" aria-label="頁面或選取段落的筆記" placeholder="寫下這一頁的想法，或先反白內文來連結筆記…"></textarea>' +
-      B("plus", "Add note", "Notebook.finish()", "green") +
+      '<textarea id="memo" aria-label="' + T("頁面或選取段落的筆記") +
+      '" placeholder="' + T("寫下這一頁的想法，或先反白內文來連結筆記…") +
+      '"></textarea>' +
+      B("plus", T("新增筆記"), "Notebook.finish()", "green") +
       "</div>" +
       pending.map((draft, k) => card(draft, -k - 1)).join("") +
       doc.notes.map(card).join("")
@@ -263,7 +268,7 @@ const Notebook = (() => {
     } else if (draft.ranges) {
       const { ranges, color } = draft;
       if (!ranges.every((r) => Annotations.valid(doc, r)))
-        return toast("文字已變動，請重新選取。");
+        return toast(T("文字已變動，請重新選取。"));
       doc.notes.unshift({
         t,
         quote: Annotations.quote(ranges),
@@ -277,7 +282,7 @@ const Notebook = (() => {
     else discard(i);
     inkChanged();
     if (!note) $("#side").scrollTop = 0;
-    toast(draft.ranges ? "已儲存筆記並標記選取文字" : "已儲存筆記");
+    toast(draft.ranges ? T("已儲存筆記並標記選取文字") : T("已儲存筆記"));
   }
   return {
     open, stash, forget, capture, restore, html, suggest, detach, clearSuggestion,

@@ -2,11 +2,11 @@
 // The DOM may reflow or contain nested marks. It never supplies line numbers.
 const Annotations = (() => {
   const colors = {
-    gold: "黃色",
-    mint: "綠色",
-    sky: "藍色",
-    rose: "粉紅色",
-    lilac: "紫色",
+    gold: T("黃色"),
+    mint: T("綠色"),
+    sky: T("藍色"),
+    rose: T("粉紅色"),
+    lilac: T("紫色"),
   };
   const color = (c) => (Object.hasOwn(colors, c) ? c : "gold");
   const textOf = (paper, r) =>
@@ -278,7 +278,7 @@ const Annotations = (() => {
           '" data-main="' +
           active.code +
           '" title="' +
-          (note ? "查看筆記或修改標記" : "修改標記或文字格式") +
+          (note ? T("查看筆記或修改標記") : T("修改標記或文字格式")) +
           '">' +
           part +
           "</mark>";

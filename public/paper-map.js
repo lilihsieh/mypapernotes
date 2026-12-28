@@ -149,7 +149,12 @@ const PaperMap = (() => {
         .filter((n) => level(n) >= low && level(n) <= top)
         .map((n) => ({
           y: y(n),
-          text: n < 10000 ? n.toLocaleString("en-US") : n / 10000 + " 萬",
+          text:
+            n < 10000
+              ? n.toLocaleString("en-US")
+              : english
+                ? n / 1000 + "k"
+                : n / 10000 + " 萬",
         })),
       labels: name(papers, dots, area),
     };

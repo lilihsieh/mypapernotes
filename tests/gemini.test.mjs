@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
 import { handle, origin as mac } from "../scripts/local.mjs";
+import { load } from "./language.mjs";
 
 const secret = "12".repeat(32),
   key = "fixture_user_input_123456789";
@@ -106,7 +107,8 @@ test("QA, research relevance and translation use one fixed model and keep keys o
         calls++;
         assert.equal(target, endpoint + ":generateContent");
         assert.equal(opt.headers["x-goog-api-key"], key);
-        const instruction = JSON.parse(opt.body).systemInstruction.parts[0].text;
+        const instruction = JSON.parse(opt.body).systemInstruction.parts[0]
+          .text;
         assert.match(instruction, /台灣繁體中文/);
         assert.doesNotMatch(instruction, /日文/);
         assert.ok(
@@ -156,7 +158,11 @@ test("Translation uses the selected language and keeps the original text out of 
   assert.deepEqual(await response.json(), { text: translated });
 });
 test("Unsupported translation targets are rejected before calling the model", async () => {
-  const body = { action: "translate", text: "A paper", session: await session() };
+  const body = {
+    action: "translate",
+    text: "A paper",
+    session: await session(),
+  };
   let calls = 0;
   for (const targetLanguage of [
     "",
@@ -250,7 +256,11 @@ test("The reader sends one research-card call, omits other data, validates evide
     ],
     notes: ["sensitive annotation"],
   };
-  let fields = await client.research(paper, [0, 1, 2, 3, 4, 5, 6], signal);
+  const { card: fields } = await client.research(
+    paper,
+    [0, 1, 2, 3, 4, 5, 6],
+    signal,
+  );
   assert.equal(calls, 1);
   assert.equal(fields[4].refs[0].i, 1);
   assert.equal(fields[4].refs[0].t, paper.parts[1][1]);
@@ -536,7 +546,7 @@ test("The research client recovers when the retry succeeds and reports real fiel
   const signal = new AbortController().signal,
     states = [];
   await client.connect(key, true, signal);
-  const fields = await client.research(
+  const { card: fields } = await client.research(
     paperCase,
     fixtureRows.map((x) => x.field),
     signal,
@@ -646,7 +656,9 @@ test("A remembered key stays connected in later visits, until the reader disconn
   const ask = ["ask", { question: "幾位受試者？" }, [passage], signal];
   assert.equal((await later.respond(...ask)).text, "24 位受試者");
   assert.ok(
-    !readFileSync("public/backup.js", "utf8").includes([...disk.kept.keys()][0]),
+    !readFileSync("public/backup.js", "utf8").includes(
+      [...disk.kept.keys()][0],
+    ),
   );
 
   later.forget();
@@ -684,6 +696,195 @@ test("On the website a rejected key is not kept, and stopping a request is not r
   assert.ok(client.active());
 });
 
+const paperLines = [
+  "Reading on phones was 12% slower\n than on paper, and recall was lower.",
+  "We recruited 24 participants for the main experiment.",
+];
+async function reply(body, answer, look = () => {}) {
+  const response = await serveGemini(
+    request({ session: await session(), excerpts: paperLines, ...body }),
+    "owner",
+    secret,
+    (link, opt) => {
+      const sent = JSON.parse(opt.body);
+      look({
+        instruction: sent.systemInstruction.parts[0].text,
+        payload: JSON.parse(sent.contents[0].parts[0].text),
+        config: sent.generationConfig,
+      });
+      return result(answer);
+    },
+  );
+  return { status: response.status, ...(await response.json()) };
+}
+test("A whole card brings a sentence about the paper and quotations that really are in it", async () => {
+  const fields = [{ field: 1, text: "比較手機和紙本", sources: [0] }];
+  const card = await reply(
+    { action: "card", fields: [1], whole: true },
+    {
+      fields,
+      brief: "  用手機讀比較慢，\n也記得比較少。 ",
+      quotes: [
+        // The line break of the PDF is not a difference. A changed number is.
+        {
+          id: 0,
+          text: "Reading on phones was 12% slower than on paper, and recall was lower.",
+        },
+        {
+          id: 0,
+          text: "Reading on phones was 21% slower than on paper, and recall was lower.",
+        },
+        {
+          id: 1,
+          text: "We recruited 24 participants for the main experiment.",
+        },
+        { id: 1, text: "A fourth line is too many for one card." },
+      ],
+    },
+    ({ instruction, config }) => {
+      assert.match(instruction, /50 個中文字/);
+      assert.match(instruction, /逐字照抄/);
+      assert.deepEqual(config.responseJsonSchema.required, [
+        "fields",
+        "brief",
+        "quotes",
+      ]);
+    },
+  );
+  assert.equal(card.brief, "用手機讀比較慢， 也記得比較少。");
+  assert.deepEqual(card.quotes, [
+    { id: 0, at: 0, text: paperLines[0] },
+    { id: 1, at: 0, text: paperLines[1] },
+  ]);
+  // Without them, or with something unusable, the card itself is still complete.
+  for (const more of [
+    {},
+    { brief: 5, quotes: "x" },
+    { brief: "長".repeat(161), quotes: [null] },
+  ]) {
+    const plain = await reply(
+      { action: "card", fields: [1], whole: true },
+      { fields, ...more },
+    );
+    assert.equal(plain.status, 200);
+    assert.equal("brief" in plain, false);
+    assert.deepEqual(plain.quotes || [], []);
+  }
+  await reply(
+    { action: "card", fields: [1] },
+    { fields },
+    ({ instruction, config }) => {
+      assert.doesNotMatch(instruction, /逐字照抄|50 個中文字/);
+      assert.deepEqual(config.responseJsonSchema.required, ["fields"]);
+    },
+  );
+});
+test("One request writes the sentences of up to twelve papers and never mixes them up", async () => {
+  const many = (n) => ({
+    action: "brief",
+    excerpts: Array(n).fill("Title. Abstract."),
+  });
+  const answer = {
+    briefs: [
+      { id: 2, text: "第三篇" },
+      { id: 0, text: "第一篇" },
+      { id: 7, text: "沒有這一篇" },
+      { id: 1, text: "長".repeat(161) },
+    ],
+  };
+  assert.deepEqual((await reply(many(3), answer)).briefs, [
+    "第一篇",
+    "",
+    "第三篇",
+  ]);
+  assert.equal((await reply(many(12), answer)).status, 200);
+  assert.equal((await reply(many(13), answer)).status, 400);
+});
+test("The English version asks Gemini in English and gets English answers", async () => {
+  const chinese = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef]/;
+  const fields = [...Array(11).keys()];
+  for (const [body, answer] of [
+    [
+      { action: "card", fields, whole: true },
+      { fields: fields.map((field) => ({ field, text: "x", sources: [0] })) },
+    ],
+    [{ action: "brief" }, { briefs: [] }],
+    [
+      { action: "ask", question: "How many?" },
+      { text: "24", sources: [1] },
+    ],
+    [
+      { action: "relation", focus: "Phones" },
+      { text: "x", sources: [0] },
+    ],
+  ]) {
+    const { status } = await reply(
+      { ...body, language: "en" },
+      answer,
+      (sent) => {
+        assert.match(sent.instruction, /plain English/);
+        assert.doesNotMatch(sent.instruction, chinese);
+        assert.doesNotMatch(JSON.stringify(sent.payload), chinese);
+        // Sentences that are put together keep a space between them.
+        assert.doesNotMatch(sent.instruction, /[a-z][.,][A-Za-z]/);
+      },
+    );
+    assert.equal(status, 200);
+    // Anything else is the Chinese version.
+    for (const language of [undefined, "zh", "constructor", ["en"]])
+      await reply({ ...body, language }, answer, (sent) =>
+        assert.match(sent.instruction, /台灣繁體中文/),
+      );
+  }
+  const unsure = await reply(
+    { action: "ask", question: "Why?", language: "en" },
+    { text: "Because", sources: [9] },
+  );
+  assert.equal(
+    unsure.text,
+    "Not mentioned in the excerpts provided, or the source could not be checked.",
+  );
+  // An English sentence has more letters than a Chinese one.
+  const briefs = [{ id: 0, text: "x".repeat(300) }];
+  assert.equal(
+    (await reply({ action: "brief", language: "en" }, { briefs })).briefs[0]
+      .length,
+    300,
+  );
+  assert.equal((await reply({ action: "brief" }, { briefs })).briefs[0], "");
+});
+test("The reader tells Gemini which language the site is in", async (t) => {
+  const before = [globalThis.T, globalThis.english];
+  t.after(() => ([globalThis.T, globalThis.english] = before));
+  for (const language of ["zh", "en"]) {
+    ({ T: globalThis.T, english: globalThis.english } = load(language));
+    const seen = [];
+    const client = sampleClient(async (path, opt) => {
+      const body = JSON.parse(opt.body);
+      if (body.action === "connect")
+        return serveGemini(request(body), "owner", secret, verify);
+      seen.push([body.action, body.language]);
+      return Response.json(
+        body.action === "brief"
+          ? { briefs: ["x"] }
+          : { text: "24", sources: [0], fields: [] },
+      );
+    });
+    const signal = new AbortController().signal;
+    await client.connect(key, true, signal);
+    await client.respond("ask", { question: "?" }, [passage], signal);
+    await client.respond("relation", { focus: "x" }, [passage], signal);
+    assert.deepEqual(await client.brief([paperCase], signal), ["x"]);
+    await client.research(paperCase, [0], signal).catch(() => {});
+    assert.deepEqual(seen, [
+      ["ask", language],
+      ["relation", language],
+      ["brief", language],
+      ["card", language],
+    ]);
+  }
+});
+
 test("Reading panel and compact header show measured progress and a finished state", async () => {
   const elements = new Map();
   const get = (name) => elements.get(name);
@@ -695,7 +896,8 @@ test("Reading panel and compact header show measured progress and a finished sta
       },
       firstElementChild: { remove() {} },
     });
-  const seen = [];
+  const seen = [],
+    briefs = [];
   const prog = {
     style: {},
     classList: { toggle() {} },
@@ -713,9 +915,13 @@ test("Reading panel and compact header show measured progress and a finished sta
       seen.push(prog.style.width);
       assert.match(get("#enableAI").innerHTML, /mini-track/);
       assert.match(get("#aiActivity").innerHTML, /role="progressbar"/);
-      cb(6, "reading");
+      cb(9, "reading");
       seen.push(prog.style.width);
-      return Object.fromEntries(keys.map((k) => [k, {}]));
+      return {
+        card: Object.fromEntries(keys.map((k) => [k, {}])),
+        quotes: [],
+        brief: "這篇論文在研究閱讀。",
+      };
     },
   };
   const script = readFileSync("public/assistant.js", "utf8");
@@ -725,13 +931,15 @@ test("Reading panel and compact header show measured progress and a finished sta
     "document",
     "doc",
     "setTimeout",
-    'const readPreference=()=>null, fields=[], d={open:false}, I=()=>"",B=()=>"", E=s=>s, hidden=()=>false,save=()=>{},side=()=>{},tab=0;\n' +
+    "briefs",
+    'const readPreference=()=>null, fields=[], d={open:false}, I=()=>"",B=()=>"", E=s=>s, hidden=()=>false,save=()=>{},side=()=>{},tab=0, fieldOrder=[7,0,8,1,4,5,2,10,3,6,9], Study={briefOf:()=>"",keepBrief(id,text){briefs.push(text)}};\n' +
       script +
       "\nreturn analyzePaper;",
-  )(ai, get, document, structuredClone(paperCase), () => {});
+  )(ai, get, document, structuredClone(paperCase), () => {}, briefs);
   await run();
-  assert.deepEqual(seen, ["8%", "29%", "86%"]);
+  assert.deepEqual(briefs, ["這篇論文在研究閱讀。"]);
+  assert.deepEqual(seen, ["8%", "18%", "82%"]);
   assert.match(get("#aiActivity").innerHTML, /aria-valuenow="100"/);
-  assert.match(get("#aiActivity").innerHTML, /7 \/ 7/);
+  assert.match(get("#aiActivity").innerHTML, /11 \/ 11/);
   assert.match(get("#enableAI").innerHTML, /100%/);
 });

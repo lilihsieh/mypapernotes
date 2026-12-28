@@ -7,11 +7,12 @@ const Finder = (() => {
     met = new Map();
   let view = null,
     owned = new Map(),
+    wished = new Map(),
     shown = [],
     map = null,
     returnTo = null;
   const isOpen = () => !!view;
-  const count = (n) => n.toLocaleString("zh-TW");
+  const count = (n) => n.toLocaleString(T.locale);
   const act = (go, icon, text, className = "", title = "") =>
     '<button type="button" data-go="' +
     go +
@@ -49,8 +50,9 @@ const Finder = (() => {
   }
   const identities = () => recall("margin.works", {});
   // Which published work an imported PDF is.
-  function remember(id, { id: work, s2, doi, arxiv, title, authors }) {
-    const known = identities();
+  function remember(id, found) {
+    const { id: work, s2, doi, arxiv, title, authors } = found,
+      known = identities();
     known[id] = {
       id: work,
       s2,
@@ -60,9 +62,28 @@ const Finder = (() => {
       authors: authors.slice(0, 1),
     };
     savePreference("margin.works", JSON.stringify(known));
+    // Without its references, this is only the short form from "expect".
+    if (found.refs) Study.keepWork(id, found);
+    arrived(found);
+  }
+  // A paper on the reading list is no longer missing once its PDF is here.
+  async function arrived(w) {
+    const names = Related.names(w).filter(Boolean),
+      keys = Shelf.contents()
+        .wishes.filter(({ work }) =>
+          Related.names(work).some((name) => names.includes(name)),
+        )
+        .map(({ key }) => key.slice(5));
+    try {
+      for (const key of keys) await Catalog.wish(db, key, null);
+      if (keys.length) await Shelf.refresh();
+    } catch {
+      // It stays on the list, and the reader can remove it there.
+    }
   }
   // A PDF from a publisher often has a poor title. When the reader opened that
-  // paper from here, its real title, authors and citation are already known.
+  // paper from here or kept it for later, its real title, authors and citation
+  // are already known.
   function expect(w) {
     const { id, s2, doi, arxiv, title, year, venue, volume, issue, pages } = w,
       authors = w.authors.slice(0, 20),
@@ -91,7 +112,10 @@ const Finder = (() => {
     );
   }
   const expected = (parts) =>
-    recall("margin.opened", []).find((w) => Related.startsWith(parts, w));
+    [
+      ...Shelf.contents().wishes.map(({ work }) => work),
+      ...recall("margin.opened", []),
+    ].find((w) => Related.startsWith(parts, w));
 
   // Which works are in the library already, under any name they are known by.
   // Before a paper is recognised, only its title and file name can tell.
@@ -115,7 +139,15 @@ const Finder = (() => {
           ])
         if (name) owned.set(name, p.id);
     }
+    wished = new Map();
+    for (const { work, key } of Shelf.contents().wishes)
+      for (const name of Related.names(work))
+        if (name) wished.set(name, key.slice(5));
   }
+  const wishOf = (w) =>
+    Related.names(w)
+      .map((name) => wished.get(name))
+      .find(Boolean) || "";
   const ownId = (w) =>
     [...Related.names(w), Related.titleOf(w)]
       .map((name) => owned.get(name))
@@ -134,7 +166,7 @@ const Finder = (() => {
       missing: [],
       busy: false,
       error: null,
-      step: ["準備中", 0.02],
+      step: [T("準備中"), 0.02],
       tab: "similar",
       sort: { similar: "match", refs: "cites", cites: "cites" },
       map: false,
@@ -299,7 +331,7 @@ const Finder = (() => {
       v.step = [text, value];
       progress(v);
     };
-    step("辨識論文", 0.08);
+    step(T("辨識論文"), 0.08);
     try {
       if (v.kind === "folder") {
         v.members = inFolder(v.ref);
@@ -317,7 +349,7 @@ const Finder = (() => {
               failed = error;
             }
             step(
-              "辨識論文 · " + ++done + " / " + members.length,
+              T("辨識論文 · {0} / {1}", ++done, members.length),
               0.05 + (0.45 * done) / members.length,
             );
           }
@@ -376,7 +408,7 @@ const Finder = (() => {
     list.busy = true;
     list.error = null;
     const base = v.kind === "folder" ? 0.5 : 0.1;
-    v.step = ["讀取論文資料", base];
+    v.step = [T("讀取論文資料"), base];
     redraw(v);
     try {
       const page = list.more || 1,
@@ -448,7 +480,7 @@ const Finder = (() => {
       Related.byline(w),
       w.year || "",
       w.venue,
-      w.cites ? "被引用 " + count(w.cites) + " 次" : "",
+      w.cites ? T("被引用 {0} 次", count(w.cites)) : "",
     ]
       .filter(Boolean)
       .join(" · ");
@@ -459,44 +491,58 @@ const Finder = (() => {
     if (w.citedBy)
       list.push(
         many
-          ? "你選的論文有 " + w.citedBy + " 篇引用了它"
-          : "你選的論文引用了它",
+          ? T("你選的論文有 {0} 篇引用了它", w.citedBy)
+          : T("你選的論文引用了它"),
       );
     if (w.citing)
       list.push(
-        many ? "它引用了 " + w.citing + " 篇你選的論文" : "它引用了你選的論文",
+        many
+          ? T("它引用了 {0} 篇你選的論文", w.citing)
+          : T("它引用了你選的論文"),
       );
     if (w.co > 1)
       list.push(
-        count(w.co) + " 篇研究同時引用" + (many ? "它和你選的論文" : "兩者"),
+        T("{0} 篇研究同時引用", count(w.co)) +
+          (many ? T("它和你選的論文") : T("兩者")),
       );
     else if (w.shared > 1)
-      list.push("和你選的論文有 " + w.shared + " 篇相同的參考文獻");
+      list.push(T("和你選的論文有 {0} 篇相同的參考文獻", w.shared));
     return list.slice(0, 2);
   }
   const canOpenAtSchool = (w) => !!w.doi;
   function actions(w, isStart) {
     const mine = ownId(w),
       main = mine
-        ? act("read", "book-open", "閱讀", "strong")
+        ? act("read", "book-open", T("閱讀"), "strong")
         : w.arxiv
           ? act(
               "import",
               "download",
-              "匯入閱讀",
+              T("匯入閱讀"),
               "strong",
-              "從 arXiv 下載 PDF 並匯入",
+              T("從 arXiv 下載 PDF 並匯入"),
             )
           : w.free
-            ? link(w.free, "external-link", "免費全文", "free", "strong")
+            ? link(w.free, "external-link", T("免費全文"), "free", "strong")
             : canOpenAtSchool(w)
-              ? act("school", "library", "學校圖書館", "strong")
+              ? act("school", "library", T("學校圖書館"), "strong")
               : "";
     return (
       '<div class="find-actions">' +
       main +
-      (isStart ? "" : act("related", "network", "找相關論文")) +
+      (isStart ? "" : act("related", "network", T("找相關論文"))) +
+      (mine || !db ? "" : laterButton(w)) +
       "</div>"
+    );
+  }
+  function laterButton(w) {
+    const on = !!wishOf(w);
+    return act(
+      "later",
+      on ? "check" : "plus",
+      on ? T("已在待讀") : T("加入待讀"),
+      on ? "find-later" : "",
+      on ? T("從待讀移除") : T("先記下來，之後再讀"),
     );
   }
   function details(w) {
@@ -505,24 +551,24 @@ const Finder = (() => {
       '<div class="find-more">' +
       (w.abstract
         ? "<p>" + E(w.abstract) + "</p>"
-        : '<p class="muted">資料庫沒有這篇論文的摘要。</p>') +
+        : '<p class="muted">' + T("資料庫沒有這篇論文的摘要。") + "</p>") +
       '<div class="find-links">' +
       (canOpenAtSchool(w) && !direct
-        ? act("school", "library", "學校圖書館")
+        ? act("school", "library", T("學校圖書館"))
         : "") +
       (w.doi
         ? link(
             "https://doi.org/" + w.doi,
             "external-link",
-            "出版社網頁",
+            T("出版社網頁"),
             "free",
           )
         : "") +
       (w.free && (w.arxiv || ownId(w))
-        ? link(w.free, "external-link", "免費全文", "free")
+        ? link(w.free, "external-link", T("免費全文"), "free")
         : "") +
-      link(scholarSearch(w.title), "search", "Google 學術搜尋", "free") +
-      act("cite", "copy", "複製引用（APA）") +
+      link(scholarSearch(w.title), "search", T("Google 學術搜尋"), "free") +
+      act("cite", "copy", T("複製引用（APA）")) +
       "</div></div>"
     );
   }
@@ -532,9 +578,9 @@ const Finder = (() => {
       key = Related.keyOf(w),
       isOpen = v.open.has(key),
       marks = [
-        ...(v.seeds?.includes(w) ? ["你選的論文"] : []),
-        ...(ownId(w) ? ["已在我的論文"] : []),
-        ...(w.retracted ? ["已撤稿"] : []),
+        ...(v.seeds?.includes(w) ? [T("你選的論文")] : []),
+        ...(ownId(w) ? [T("已在我的論文")] : []),
+        ...(w.retracted ? [T("已撤稿")] : []),
       ];
     return (
       "<" +
@@ -546,7 +592,7 @@ const Finder = (() => {
       '"><button type="button" class="find-title" data-go="more" aria-expanded="' +
       isOpen +
       '" title="' +
-      (isOpen ? "收合摘要" : "看摘要") +
+      (isOpen ? T("收合摘要") : T("看摘要")) +
       '">' +
       E(w.title) +
       '</button><p class="find-by">' +
@@ -558,7 +604,7 @@ const Finder = (() => {
             .map(
               (m) =>
                 "<span" +
-                (m === "已撤稿" ? ' class="warn"' : "") +
+                (m === T("已撤稿") ? ' class="warn"' : "") +
                 ">" +
                 m +
                 "</span>",
@@ -567,11 +613,11 @@ const Finder = (() => {
           "</p>"
         : "") +
       (reasons(w, v).length
-        ? '<p class="find-why">' + reasons(w, v).join("，") + "</p>"
+        ? '<p class="find-why">' + reasons(w, v).join(T("，")) + "</p>"
         : "") +
       (v.picking
         ? '<div class="find-actions">' +
-          act("pick", "check", "就是這篇", "strong") +
+          act("pick", "check", T("就是這篇"), "strong") +
           "</div>"
         : actions(w, v.seeds?.includes(w))) +
       (v.note === key ? afterSchool() : "") +
@@ -582,8 +628,10 @@ const Finder = (() => {
     );
   }
   const afterSchool = () =>
-    '<div class="find-note" role="status"><p>在新分頁登入並下載 PDF 後，回到這裡匯入，或直接把檔案拖進來。</p>' +
-    act("upload", "upload", "匯入 PDF") +
+    '<div class="find-note" role="status"><p>' +
+    T("在新分頁登入並下載 PDF 後，回到這裡匯入，或直接把檔案拖進來。") +
+    "</p>" +
+    act("upload", "upload", T("匯入 PDF")) +
     "</div>";
   const box = (icon, text, more = "") =>
     '<div class="find-empty">' +
@@ -596,13 +644,23 @@ const Finder = (() => {
   const problem = (error) =>
     box(
       "triangle-alert",
-      E(error.code ? error.message : "發生問題，請再試一次。"),
-      act("retry", "", "再試一次", "strong"),
+      E(error.code ? error.message : T("發生問題，請再試一次。")),
+      act("retry", "", T("再試一次"), "strong"),
     );
   const waiting = (v) =>
     '<div class="find-wait" role="status">' + meter(v) + "</div>";
   const footer = () =>
-    '<footer class="find-foot">論文資料來自 <a href="https://openalex.org/" target="_blank" rel="noopener noreferrer">OpenAlex</a>、<a href="https://www.semanticscholar.org/" target="_blank" rel="noopener noreferrer">Semantic Scholar</a> 和 <a href="https://www.crossref.org/" target="_blank" rel="noopener noreferrer">Crossref</a>。查詢時只會送出論文第一頁開頭的標題與作者、DOI，或你輸入的關鍵字。PDF 和筆記不會離開這台裝置。</footer>';
+    '<footer class="find-foot">' +
+    T("論文資料來自") +
+    ' <a href="https://openalex.org/" target="_blank" rel="noopener noreferrer">OpenAlex</a>' +
+    T("、") +
+    '<a href="https://www.semanticscholar.org/" target="_blank" rel="noopener noreferrer">Semantic Scholar</a> ' +
+    T("和") +
+    ' <a href="https://www.crossref.org/" target="_blank" rel="noopener noreferrer">Crossref</a>' +
+    T(
+      "。查詢時只會送出論文第一頁開頭的標題與作者、DOI，或你輸入的關鍵字。PDF 和筆記不會離開這台裝置。",
+    ) +
+    "</footer>";
 
   function listHTML(v) {
     const list = v.lists[listName(v)];
@@ -612,12 +670,14 @@ const Finder = (() => {
       return box(
         "inbox",
         v.kind === "q"
-          ? "找不到符合的論文。試試英文關鍵字，或貼上論文的 DOI。"
+          ? T("找不到符合的論文。試試英文關鍵字，或貼上論文的 DOI。")
           : v.tab === "refs"
-            ? "資料庫沒有這篇論文的參考文獻。"
+            ? T("資料庫沒有這篇論文的參考文獻。")
             : v.tab === "cites"
-              ? "目前還沒有資料庫收錄的研究引用它。"
-              : "還找不到相關論文。它可能太新，或資料庫沒有它的參考文獻。可以改用關鍵字搜尋。",
+              ? T("目前還沒有資料庫收錄的研究引用它。")
+              : T(
+                  "還找不到相關論文。它可能太新，或資料庫沒有它的參考文獻。可以改用關鍵字搜尋。",
+                ),
       );
     const works = sorted(v, list.works);
     return (
@@ -631,7 +691,7 @@ const Finder = (() => {
         ? waiting(v)
         : list.more && !list.error
           ? '<div class="find-next">' +
-            act("next", "", "載入更多", "shelf-outline") +
+            act("next", "", T("載入更多"), "shelf-outline") +
             "</div>"
           : "")
     );
@@ -651,16 +711,26 @@ const Finder = (() => {
         .slice(0, 8),
       full = folders.filter((f) => f.paperIds.length > 1);
     return (
-      '<h1 id="finderTitle" tabindex="-1">找論文</h1><p class="find-lead">在上面輸入關鍵字、論文標題或 DOI，或從你的論文開始，找相似的研究。</p>' +
+      '<h1 id="finderTitle" tabindex="-1">' +
+      T("找論文") +
+      '</h1><p class="find-lead">' +
+      T("在上面輸入關鍵字、論文標題或 DOI，或從你的論文開始，找相似的研究。") +
+      "</p>" +
       (School.current()
         ? ""
         : '<div class="find-tip">' +
           I("library") +
-          "<p>有些論文（例如 IEEE）要用學校帳號才能看全文。先選好學校，之後就能直接從這裡打開。</p>" +
-          act("setSchool", "", "設定學校圖書館", "shelf-outline") +
+          "<p>" +
+          T(
+            "有些論文（例如 IEEE）要用學校帳號才能看全文。先選好學校，之後就能直接從這裡打開。",
+          ) +
+          "</p>" +
+          act("setSchool", "", T("設定學校圖書館"), "shelf-outline") +
           "</div>") +
       (recent.length
-        ? "<h2>從你的論文開始</h2><ul class=find-own>" +
+        ? "<h2>" +
+          T("從你的論文開始") +
+          "</h2><ul class=find-own>" +
           full
             .map(
               (f) =>
@@ -670,9 +740,9 @@ const Finder = (() => {
                 I("folder") +
                 "<span><strong>" +
                 E(f.name) +
-                "</strong><small>整個資料夾 · " +
-                f.paperIds.length +
-                " 篇論文</small></span>" +
+                "</strong><small>" +
+                T("整個資料夾 · {0} 篇論文", f.paperIds.length) +
+                "</small></span>" +
                 I("chevron-right") +
                 "</button></li>",
             )
@@ -695,7 +765,9 @@ const Finder = (() => {
             .join("") +
           "</ul>" +
           (papers.length > recent.length
-            ? '<p class="find-hint">其他論文請在「我的論文」按「⋯」，再選「找相關論文」。</p>'
+            ? '<p class="find-hint">' +
+              T("其他論文請在「我的論文」按「⋯」，再選「找相關論文」。") +
+              "</p>"
             : "")
         : "")
     );
@@ -703,15 +775,18 @@ const Finder = (() => {
   function searchPage(v) {
     const list = v.lists.found;
     return (
-      '<p class="find-kind">搜尋結果' +
-      (list?.total ? " · 共 " + count(list.total) + " 篇" : "") +
+      '<p class="find-kind">' +
+      T("搜尋結果") +
+      (list?.total ? " " + T("· 共 {0} 篇", count(list.total)) : "") +
       '</p><h1 id="finderTitle" tabindex="-1">' +
       E(v.ref) +
       "</h1>" +
       listHTML(v) +
-      '<div class="find-else"><p>沒有想找的論文？也可以到這些網站搜尋：</p>' +
+      '<div class="find-else"><p>' +
+      T("沒有想找的論文？也可以到這些網站搜尋：") +
+      "</p>" +
       link(School.searchIEEE(v.ref), "library", "IEEE Xplore") +
-      link(scholarSearch(v.ref), "search", "Google 學術搜尋") +
+      link(scholarSearch(v.ref), "search", T("Google 學術搜尋")) +
       "</div>"
     );
   }
@@ -719,19 +794,21 @@ const Finder = (() => {
   function nameOf(v) {
     const { papers, folders } = Shelf.contents();
     if (v.kind === "folder")
-      return folders.find((f) => f.id === v.ref)?.name || "資料夾";
+      return folders.find((f) => f.id === v.ref)?.name || T("這個資料夾");
     if (v.kind === "paper")
       return (
         v.seeds?.[0]?.title ||
         papers.find((p) => p.id === v.ref)?.title ||
-        (doc?.id === v.ref ? doc.title : "論文")
+        (doc?.id === v.ref ? doc.title : T("論文"))
       );
-    return v.seeds?.[0]?.title || met.get(v.key)?.title || "論文";
+    return v.seeds?.[0]?.title || met.get(v.key)?.title || T("論文");
   }
   function seedPage(v) {
     const head =
       '<p class="find-kind">' +
-      (v.kind === "folder" ? "從資料夾找相關論文" : "從這篇論文找相關研究") +
+      (v.kind === "folder"
+        ? T("從資料夾找相關論文")
+        : T("從這篇論文找相關研究")) +
       '</p><h1 id="finderTitle" tabindex="-1">' +
       E(nameOf(v)) +
       "</h1>";
@@ -742,7 +819,7 @@ const Finder = (() => {
       return (
         head +
         (v.kind === "folder" ? startingPapers(v) : "") +
-        box("inbox", "找不到這篇論文的資料，請改用標題或關鍵字搜尋。")
+        box("inbox", T("找不到這篇論文的資料，請改用標題或關鍵字搜尋。"))
       );
     const [w] = v.seeds,
       single = v.kind !== "folder",
@@ -756,11 +833,14 @@ const Finder = (() => {
           E(about(w)) +
           "</p>" +
           (w.retracted
-            ? '<p class="find-marks"><span class="warn">已撤稿</span></p>'
+            ? '<p class="find-marks"><span class="warn">' +
+              T("已撤稿") +
+              "</span></p>"
             : "") +
           (v.kind === "paper"
-            ? '<p class="find-wrong">不是這篇嗎？' +
-              act("wrong", "", "選出正確的論文") +
+            ? '<p class="find-wrong">' +
+              T("不是這篇嗎？") +
+              act("wrong", "", T("選出正確的論文")) +
               "</p>"
             : actions(w, true)) +
           (v.note === Related.keyOf(w) ? afterSchool() : "") +
@@ -777,18 +857,15 @@ const Finder = (() => {
     return (
       '<details class="find-seeds"' +
       (v.seeds.length ? "" : " open") +
-      "><summary>以 " +
-      v.seeds.length +
-      " 篇論文為起點" +
-      (v.missing.length ? "，有 " + v.missing.length + " 篇認不出來" : "") +
+      "><summary>" +
+      T("以 {0} 篇論文為起點", v.seeds.length) +
+      (v.missing.length ? T("，有 {0} 篇認不出來", v.missing.length) : "") +
       I("chevron-down") +
       "</summary>" +
       (all > used
-        ? "<p>資料夾有 " +
-          all +
-          " 篇論文，這裡使用最近閱讀的 " +
-          used +
-          " 篇。</p>"
+        ? "<p>" +
+          T("資料夾有 {0} 篇論文，這裡使用最近閱讀的 {1} 篇。", all, used) +
+          "</p>"
         : "") +
       "<ul>" +
       v.seeds.map((w) => "<li>" + E(w.title) + "</li>").join("") +
@@ -799,7 +876,9 @@ const Finder = (() => {
             E(p.title) +
             '<button type="button" data-go="own" data-start="paper:' +
             p.id +
-            '">選出正確的論文</button></li>',
+            '">' +
+            T("選出正確的論文") +
+            "</button></li>",
         )
         .join("") +
       "</ul></details>"
@@ -810,13 +889,18 @@ const Finder = (() => {
     return (
       '<div class="find-pick"><p>' +
       (v.seeds?.length
-        ? "請搜尋並選出正確的論文，網站會記住你的選擇。"
-        : "沒辦法自動認出這篇論文。請用英文標題搜尋，再選出正確的那一篇。") +
-      '</p><form class="find-guess"><input type="search" data-guess="" aria-label="論文標題或 DOI" placeholder="論文標題或 DOI" autocomplete="off" value="' +
+        ? T("請搜尋並選出正確的論文，網站會記住你的選擇。")
+        : T("沒辦法自動認出這篇論文。請用英文標題搜尋，再選出正確的那一篇。")) +
+      '</p><form class="find-guess"><input type="search" data-guess="" aria-label="' +
+      T("論文標題或 DOI") +
+      '" placeholder="' +
+      T("論文標題或 DOI") +
+      '" autocomplete="off" value="' +
       E(text) +
       '"><button class="green" type="submit">' +
       I("search") +
-      "搜尋</button></form>" +
+      T("搜尋") +
+      "</button></form>" +
       (!list
         ? ""
         : list.busy
@@ -827,15 +911,15 @@ const Finder = (() => {
               ? '<ul class="find-list">' +
                 list.works.map((w) => row(w)).join("") +
                 "</ul>"
-              : box("inbox", "找不到符合的論文，試試標題裡的其他字。")) +
-      (v.seeds?.length ? act("keep", "x", "取消", "shelf-outline") : "") +
+              : box("inbox", T("找不到符合的論文，試試標題裡的其他字。"))) +
+      (v.seeds?.length ? act("keep", "x", T("取消"), "shelf-outline") : "") +
       "</div>"
     );
   }
   async function guess(v, text) {
     const list = { ...emptyList(), busy: true };
     v.picking = { text, list };
-    v.step = ["搜尋論文", 0.3];
+    v.step = [T("搜尋論文"), 0.3];
     redraw(v);
     try {
       list.works = (await Related.search(text)).works;
@@ -847,11 +931,18 @@ const Finder = (() => {
   }
 
   const tabs = {
-    similar: ["相似論文", "常和你選的論文一起被引用，或參考文獻相近的研究。"],
-    refs: ["參考文獻", "你選的論文引用了這些研究。"],
-    cites: ["後續研究", "這些研究後來引用了你選的論文。"],
+    similar: [
+      T("相似論文"),
+      T("常和你選的論文一起被引用，或參考文獻相近的研究。"),
+    ],
+    refs: [T("參考文獻"), T("你選的論文引用了這些研究。")],
+    cites: [T("後續研究"), T("這些研究後來引用了你選的論文。")],
   };
-  const orders = { match: "最相關", cites: "最多人引用", year: "最新" };
+  const orders = {
+    match: T("最相關"),
+    cites: T("最多人引用"),
+    year: T("最新"),
+  };
   function tabsHTML(v) {
     const [w] = v.seeds,
       one = v.seeds.length === 1,
@@ -863,7 +954,9 @@ const Finder = (() => {
       },
       order = v.sort[v.tab];
     return (
-      '<div class="find-tabs"><div role="group" aria-label="論文清單">' +
+      '<div class="find-tabs"><div role="group" aria-label="' +
+      T("論文清單") +
+      '">' +
       Object.entries(tabs)
         .map(
           ([name, [text]]) =>
@@ -877,7 +970,9 @@ const Finder = (() => {
             "</button>",
         )
         .join("") +
-      '</div><div class="find-tools"><label class="shelf-sort"><select data-order aria-label="排序方式">' +
+      '</div><div class="find-tools"><label class="shelf-sort"><select data-order aria-label="' +
+      T("排序方式") +
+      '">' +
       (v.tab === "similar" ? ["match", "cites", "year"] : ["cites", "year"])
         .map(
           (name) =>
@@ -892,17 +987,23 @@ const Finder = (() => {
         .join("") +
       "</select><i>" +
       I("chevron-down") +
-      '</i></label><div class="find-switch" role="group" aria-label="顯示方式"><button type="button" data-go="list" aria-pressed="' +
+      '</i></label><div class="find-switch" role="group" aria-label="' +
+      T("顯示方式") +
+      '"><button type="button" data-go="list" aria-pressed="' +
       !v.map +
       '">' +
       I("list") +
-      '清單</button><button type="button" data-go="map" aria-pressed="' +
+      T("清單") +
+      '</button><button type="button" data-go="map" aria-pressed="' +
       v.map +
       '">' +
       I("network") +
-      '關係圖</button></div></div></div><p class="find-hint">' +
+      T("關係圖") +
+      '</button></div></div></div><p class="find-hint">' +
       (v.map
-        ? "每個點是一篇論文：越右邊越新，越上面被引用越多次，線代表引用關係。點一下看論文。"
+        ? T(
+            "每個點是一篇論文：越右邊越新，越上面被引用越多次，線代表引用關係。點一下看論文。",
+          )
         : tabs[v.tab][1]) +
       "</p>"
     );
@@ -910,7 +1011,17 @@ const Finder = (() => {
 
   // The map shows the start and the list, or its first part on a small screen.
   const mapHTML = () =>
-    '<div class="find-map"><div><div class="map-area" data-go="" tabindex="0" role="group" aria-label="論文關係圖。用方向鍵選擇論文，內容會顯示在旁邊。"><div class="map-canvas"></div><div class="map-tip" hidden></div></div><div class="map-key"><span><i class="start"></i>你選的論文</span><span><i class="mine"></i>已在我的論文</span><span><i></i>其他論文</span></div></div><div class="map-pick" aria-live="polite"><p class="muted">點一下圖上的論文，這裡會顯示摘要和全文按鈕。</p></div></div>';
+    '<div class="find-map"><div><div class="map-area" data-go="" tabindex="0" role="group" aria-label="' +
+    T("論文關係圖。用方向鍵選擇論文，內容會顯示在旁邊。") +
+    '"><div class="map-canvas"></div><div class="map-tip" hidden></div></div><div class="map-key"><span><i class="start"></i>' +
+    T("你選的論文") +
+    '</span><span><i class="mine"></i>' +
+    T("已在我的論文") +
+    "</span><span><i></i>" +
+    T("其他論文") +
+    '</span></div></div><div class="map-pick" aria-live="polite"><p class="muted">' +
+    T("點一下圖上的論文，這裡會顯示摘要和全文按鈕。") +
+    "</p></div></div>";
   function drawMap() {
     const area = root.querySelector(".map-area");
     map = null;
@@ -1021,7 +1132,7 @@ const Finder = (() => {
   function draw() {
     const v = view,
       { layer = 1, home = true } = history.state || {},
-      back = layer > 1 ? "上一步" : home ? "回到我的論文" : "回到閱讀";
+      back = layer > 1 ? T("上一步") : home ? T("回到我的論文") : T("回到閱讀");
     lookThrough();
     shown = [];
     const button = root.querySelector('.find-bar [data-go="back"]');
@@ -1048,13 +1159,17 @@ const Finder = (() => {
     if (root.firstElementChild) return;
     root.innerHTML =
       '<div class="find-bar">' +
-      act("back", "chevron-left", "上一步", "find-back") +
+      act("back", "chevron-left", T("上一步"), "find-back") +
       '<form class="shelf-search" role="search"><i>' +
       I("search") +
-      '</i><input id="findText" type="search" enterkeyhint="search" autocomplete="off" aria-label="輸入關鍵字、論文標題或 DOI" placeholder="輸入關鍵字、論文標題或 DOI"></form>' +
-      act("setSchool", "library", "學校圖書館", "find-school") +
-      act("upload", "upload", "匯入 PDF", "find-upload") +
-      act("close", "x", "", "find-close", "關閉找論文") +
+      '</i><input id="findText" type="search" enterkeyhint="search" autocomplete="off" aria-label="' +
+      T("輸入關鍵字、論文標題或 DOI") +
+      '" placeholder="' +
+      T("輸入關鍵字、論文標題或 DOI") +
+      '"></form>' +
+      act("setSchool", "library", T("學校圖書館"), "find-school") +
+      act("upload", "upload", T("匯入 PDF"), "find-upload") +
+      act("close", "x", "", "find-close", T("關閉找論文")) +
       '</div><div class="find-scroll"><div class="find-page"></div></div>';
     root.addEventListener("click", click);
     root.addEventListener("submit", (e) => {
@@ -1118,6 +1233,8 @@ const Finder = (() => {
         return open(Related.keyOf(w), w);
       case "read":
         return loadDoc(ownId(w));
+      case "later":
+        return later(el, w);
       case "import":
         return importArxiv(w);
       case "school":
@@ -1145,13 +1262,26 @@ const Finder = (() => {
         return loadSeeds(v);
     }
   }
+  // Puts a paper that has no PDF here on the reading list, or takes it off.
+  async function later(el, w) {
+    const now = wishOf(w);
+    try {
+      await Catalog.wish(db, now || Related.keyOf(w), now ? null : w);
+      await Shelf.refresh();
+      toast(now ? T("已從待讀移除") : T("已加入待讀，可以在「我的論文」找到"));
+      lookThrough();
+      if (el.isConnected) redrawRow(el, w, "later");
+    } catch (error) {
+      toast(error.message);
+    }
+  }
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);
-      toast("已複製引用");
+      toast(T("已複製引用"));
     } catch {
       modal(
-        "引用（APA）",
+        T("引用（APA）"),
         "<textarea readonly rows=5>" + E(text) + "</textarea>",
       );
       d.querySelector("textarea").select();
@@ -1165,11 +1295,11 @@ const Finder = (() => {
   }
   // arXiv lets any website fetch its papers. Other publishers do not.
   async function importArxiv(w) {
-    if (!db) return toast("請先允許網站儲存資料，再匯入 PDF。");
-    modal("匯入 PDF", '<div id="status"></div>');
+    if (!db) return toast(T("請先允許網站儲存資料，再匯入 PDF。"));
+    modal(T("匯入 PDF"), '<div id="status"></div>');
     const stop = new AbortController(),
       host = $("#status"),
-      work = localTask("fetch", "從 arXiv 下載", host);
+      work = localTask("fetch", T("從 arXiv 下載"), host);
     d.addEventListener("close", () => stop.abort(), { once: true });
     try {
       const reply = await fetch("https://arxiv.org/pdf/" + w.arxiv, {
@@ -1187,7 +1317,7 @@ const Finder = (() => {
         if (done) break;
         parts.push(value);
         have += value.length;
-        work.step("從 arXiv 下載", Math.min(0.98, have / size));
+        work.step(T("從 arXiv 下載"), Math.min(0.98, have / size));
       }
       const name = w.title
           .replace(/[\\/:*?"<>|\s]+/g, " ")
@@ -1201,7 +1331,7 @@ const Finder = (() => {
     } catch {
       if (stop.signal.aborted) return;
       d.close();
-      toast("無法從 arXiv 下載，請確認網路後再試一次。");
+      toast(T("無法從 arXiv 下載，請確認網路後再試一次。"));
     }
   }
   document.addEventListener("keydown", (e) => {
@@ -1226,6 +1356,7 @@ const Finder = (() => {
     popped,
     expected,
     remember,
+    recognise,
     openAtSchool,
     changed: () => view && redraw(view),
   };

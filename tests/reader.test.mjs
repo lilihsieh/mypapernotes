@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./language.mjs";
 
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 function reader(translate) {
@@ -23,8 +24,14 @@ function reader(translate) {
       .join("\n") +
       "\n" +
       app.slice(app.indexOf("let flow ="), app.indexOf("function bookmark()")) +
-      app.slice(app.indexOf("function translationLanguageField"), app.indexOf("function modes()")) +
-      app.slice(app.indexOf("function revealTranslationMark"), app.indexOf("function showEntry(")) +
+      app.slice(
+        app.indexOf("function translationLanguageField"),
+        app.indexOf("function modes()"),
+      ) +
+      app.slice(
+        app.indexOf("function revealTranslationMark"),
+        app.indexOf("function showEntry("),
+      ) +
       `
       function readPreference(){}
       const preferences = {}, savePreference = (k, v) => preferences[k] = v;
@@ -79,7 +86,13 @@ test("A language switch keeps old translations, their marks and selection transl
   const range = { i: 0, layer: 2, block, s: 0, e: 2, t: "最初" };
   assert.ok(r.A.apply(r.doc, [range], "mint"));
   r.setLanguage("fr");
-  await r.select(0, source, { i: 0, layer: 1, s: 0, e: source.length, t: source });
+  await r.select(0, source, {
+    i: 0,
+    layer: 1,
+    s: 0,
+    e: source.length,
+    t: source,
+  });
   assert.equal(r.doc.insights.chat[0].targetLanguage, "fr");
   assert.match(r.doc.insights.chat[0].q, /法文/);
   assert.equal(r.doc.insights.chat[0].a, "Première phrase.");
@@ -91,17 +104,23 @@ test("A language switch keeps old translations, their marks and selection transl
   assert.match(r.html(false), /第一句。/);
   r.setLanguage("ja");
   assert.match(r.html(true), /ink mint.*最初/s);
-  assert.deepEqual(calls, [[source, "ja"], [source, "fr"]]);
+  assert.deepEqual(calls, [
+    [source, "ja"],
+    [source, "fr"],
+  ]);
 });
 test("Running and queued paragraphs keep the language requested before a switch", async () => {
   const sent = [];
   let finish;
   const r = reader(async (text, signal, progress, lang) => {
     sent.push(lang);
-    if (sent.length === 1) await new Promise(resolve => { finish = resolve; });
+    if (sent.length === 1)
+      await new Promise((resolve) => {
+        finish = resolve;
+      });
     return lang === "ja" ? "日本語訳" : "Traduction";
   });
-  const [a, b] = r.blocks.map(x => x.key);
+  const [a, b] = r.blocks.map((x) => x.key);
   r.setLanguage("ja");
   const first = r.show(a);
   r.show(b);

@@ -3,19 +3,20 @@
   <meta charset="utf-8" /><meta
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: https://generativelanguage.googleapis.com https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org; object-src 'none'; base-uri 'none'; form-action 'none'"
-  /><meta
-    name="viewport"
-    content="width=device-width, initial-scale=1"
-  /><link rel="icon" href="favicon.svg" /><link
-    rel="manifest"
-    href="manifest.webmanifest"
-  /><meta name="theme-color" content="#333" /><link
-    rel="apple-touch-icon"
-    href="icon-192.png"
-  /><title>My Paper Notes — Research Reader</title
-  ><link rel="stylesheet" href="style.css?v=17" />
-  <link rel="stylesheet" href="shelf.css?v=17" />
-  <link rel="stylesheet" href="finder.css?v=17" />
+  /><meta name="viewport" content="width=device-width, initial-scale=1" /><link
+    rel="icon"
+    href="favicon.svg"
+  /><link rel="manifest" href="manifest.webmanifest" /><meta
+    name="theme-color"
+    content="#333"
+  /><link rel="apple-touch-icon" href="icon-192.png" />
+  <title>My Paper Notes 雙語論文閱讀器</title>
+  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="shelf.css?v=18" />
+  <link rel="stylesheet" href="finder.css?v=18" />
+  <link rel="stylesheet" href="study.css?v=18" />
+  <script src="english.js?v=18"></script>
+  <script src="language.js?v=18"></script>
   <body class="at-library">
     <header>
       <button
@@ -37,8 +38,8 @@
         <input
           type="search"
           id="shelfSearch"
-          aria-label="搜尋論文、作者、註記或資料夾"
-          placeholder="搜尋論文、作者、註記或資料夾"
+          aria-label="搜尋論文、作者、筆記或資料夾"
+          placeholder="搜尋論文、作者、筆記或資料夾"
           autocomplete="off"
         />
         <kbd aria-hidden="true">/</kbd>
@@ -51,26 +52,34 @@
         title="回到我的論文"
         aria-label="回到我的論文"
       >
-        Library
+        我的論文
       </button>
       <i class="reader-only" data-i="chevron-right"></i
       ><span class="reader-only" id="crumb"></span>
       <button id="enableAI" class="ai-btn" onclick="settingsAI()">
         連接 Gemini</button
       ><button
+        id="otherLanguage"
+        class="home-only"
+        onclick="T.use(english ? 'zh' : 'en')"
+        title="Switch to English"
+        lang="en"
+      >
+        EN</button
+      ><button
         class="green reader-only"
         onclick="upload.click()"
         data-i="upload"
-        aria-label="Import PDF"
-        title="Import PDF"
+        aria-label="匯入 PDF"
+        title="匯入 PDF"
       >
-        Import PDF</button
+        匯入 PDF</button
       ><span class="home-only shelf-divider"></span
       ><button
         class="profile-btn"
         onclick="profileSettings()"
-        title="Profile 設定"
-        aria-label="Profile 設定"
+        title="個人設定"
+        aria-label="個人設定"
         aria-haspopup="dialog"
       >
         <svg
@@ -84,12 +93,12 @@
           <circle cx="12" cy="7.5" r="4" />
           <path d="M4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1" />
         </svg>
-        <span>Profile 設定</span>
+        <span>個人設定</span>
       </button>
     </header>
     <div id="shelf" role="main" aria-labelledby="shelfTitle" aria-busy="true">
       <div class="shelf-top">
-        <h1 id="shelfTitle" tabindex="-1">My Library</h1>
+        <h1 id="shelfTitle" tabindex="-1">我的論文</h1>
         <div class="shelf-actions">
           <button
             id="librarySettings"
@@ -123,33 +132,16 @@
       <div id="backupStatus" role="status" hidden></div>
       <div id="folderGrid" aria-label="資料夾" role="group"></div>
       <div id="shelfFilters" class="shelf-filters" hidden>
-        <div id="shelfTabs" role="group" aria-label="顯示論文"></div>
+        <div id="shelfTabs" role="group" aria-label="依閱讀狀態顯示論文"></div>
         <div class="shelf-controls">
-          <button
-            hidden
-            type="button"
-            id="folderAdd"
-            data-do="existing"
-            data-i="plus"
-          >
-            加入現有論文
-          </button>
-          <button
-            hidden
-            type="button"
-            id="folderFind"
-            data-i="network"
-            title="從這個資料夾的論文找相關研究"
-          >
-            找相關論文
-          </button>
-          <button
-            id="comparePapers"
-            data-i="files"
-            title="比較目前清單中的論文"
-          >
-            比較論文
-          </button>
+          <label class="shelf-sort">
+            <select id="shelfKind" aria-label="篩選論文">
+              <option value="all">不篩選</option>
+              <option value="unfiled">未分類</option>
+              <option value="notes">有筆記</option>
+              <option value="saved">有書籤</option></select
+            ><i data-i="chevron-down"></i>
+          </label>
           <label class="shelf-sort">
             <select id="shelfSort" aria-label="論文排序">
               <option value="recent">最近閱讀</option>
@@ -159,6 +151,45 @@
           </label>
         </div>
       </div>
+      <div id="shelfTools" class="shelf-tools" hidden>
+        <button
+          hidden
+          type="button"
+          id="folderAdd"
+          data-do="existing"
+          data-i="plus"
+        >
+          加入現有論文
+        </button>
+        <button
+          hidden
+          type="button"
+          id="folderFind"
+          data-i="network"
+          title="從這個資料夾的論文找相關研究"
+        >
+          找相關論文
+        </button>
+        <button
+          hidden
+          type="button"
+          id="comparePapers"
+          data-i="table"
+          title="把目前清單中的論文整理成一張表"
+        >
+          文獻整理表
+        </button>
+        <button
+          hidden
+          type="button"
+          id="exportRefs"
+          data-i="quote"
+          title="目前清單中所有論文的引用"
+        >
+          參考文獻
+        </button>
+      </div>
+      <div id="briefHint" class="brief-hint" hidden></div>
       <div
         id="shelfFeedback"
         class="sr-shelf"
@@ -166,6 +197,7 @@
         aria-live="polite"
       ></div>
       <div id="shelfRows"><div class="shelf-wait">正在載入我的論文…</div></div>
+      <section id="noteHits" aria-label="找到的筆記和畫線" hidden></section>
       <div id="previousNotes" hidden></div>
       <div id="shelfDrop" hidden>
         <i data-i="cloud-upload"></i><span>放開以匯入 PDF</span>
@@ -174,11 +206,11 @@
     <main id="reader">
       <aside>
         <div class="bar">
-          <b>Outline</b
+          <b>大綱</b
           ><button
             onclick="toggle('left')"
             data-i="panel-left"
-            title="Hide outline"
+            title="收起大綱"
           ></button>
         </div>
         <nav aria-label="論文大綱"></nav>
@@ -259,27 +291,31 @@
     <div id="pop" role="group" aria-label="畫線與筆記" hidden></div>
     <div id="paperTasks" aria-live="polite"></div>
     <div id="toast" hidden></div>
+    <script>
+      T.page();
+    </script>
     <script src="icons.js"></script>
-    <script src="shelf-icons.js?v=17"></script>
-    <script src="catalog.js?v=17"></script>
-    <script src="backup.js?v=17"></script>
-    <script src="shelf.js?v=17"></script>
-    <script src="evidence.js?v=17"></script>
-    <script src="gemini.js?v=17"></script>
-    <script src="translation.js?v=17"></script>
-    <script src="assistant.js?v=17"></script>
-    <script src="outline.js?v=17"></script>
-    <script src="annotations.js?v=17"></script>
-    <script src="notes.js?v=17"></script>
-    <script src="flow.js?v=17"></script>
-    <script src="speech.js?v=17"></script>
-    <script src="app.js?v=17"></script>
-    <script src="reader-resize.js?v=17"></script>
-    <script src="auto-backup.js?v=17"></script>
-    <script src="library-tools.js?v=17"></script>
-    <script src="related.js?v=17"></script>
-    <script src="school.js?v=17"></script>
-    <script src="paper-map.js?v=17"></script>
-    <script src="finder.js?v=17"></script>
+    <script src="shelf-icons.js?v=18"></script>
+    <script src="catalog.js?v=18"></script>
+    <script src="related.js?v=18"></script>
+    <script src="backup.js?v=18"></script>
+    <script src="shelf.js?v=18"></script>
+    <script src="study.js?v=18"></script>
+    <script src="evidence.js?v=18"></script>
+    <script src="gemini.js?v=18"></script>
+    <script src="translation.js?v=18"></script>
+    <script src="assistant.js?v=18"></script>
+    <script src="outline.js?v=18"></script>
+    <script src="annotations.js?v=18"></script>
+    <script src="notes.js?v=18"></script>
+    <script src="flow.js?v=18"></script>
+    <script src="speech.js?v=18"></script>
+    <script src="app.js?v=18"></script>
+    <script src="reader-resize.js?v=18"></script>
+    <script src="auto-backup.js?v=18"></script>
+    <script src="library-tools.js?v=18"></script>
+    <script src="school.js?v=18"></script>
+    <script src="paper-map.js?v=18"></script>
+    <script src="finder.js?v=18"></script>
   </body>
 </html>

@@ -211,15 +211,15 @@ const ParagraphSpeech = (() => {
         }
         fail(
           event.error === "not-allowed"
-            ? "瀏覽器尚未允許播放，請按喇叭再試一次。"
-            : "無法朗讀這一段，請檢查裝置的語音與音訊設定。",
+            ? T("瀏覽器尚未允許播放，請按喇叭再試一次。")
+            : T("無法朗讀這一段，請檢查裝置的語音與音訊設定。"),
         );
       };
       timer = setTimeout(() => {
         if (!current() || session.state === "paused") return;
         if (output === engine && session.fallbackLang)
           u.onerror({ error: "synthesis-failed" });
-        else fail("朗讀沒有啟動，請檢查裝置的語音設定後再試。");
+        else fail(T("朗讀沒有啟動，請檢查裝置的語音設定後再試。"));
       }, 12000);
       if (output.paused) output.resume();
       output.speak(u);
@@ -228,7 +228,7 @@ const ParagraphSpeech = (() => {
       try {
         readChunk();
       } catch {
-        fail("無法啟動朗讀，請確認裝置的語音設定。");
+        fail(T("無法啟動朗讀，請確認裝置的語音設定。"));
       }
     }
     function begin(session, attempt = 0) {
@@ -252,12 +252,12 @@ const ParagraphSpeech = (() => {
         }
         const label =
           typeof Intl.DisplayNames === "function"
-            ? new Intl.DisplayNames(["zh-Hant"], { type: "language" }).of(
+            ? new Intl.DisplayNames([T.locale], { type: "language" }).of(
                 session.lang,
               )
             : session.lang;
         return fail(
-          "找不到「" + label + "」朗讀語音，請在裝置的語音設定中安裝後再試。",
+          T("找不到「{0}」朗讀語音，請在裝置的語音設定中安裝後再試。", label),
         );
       }
       play();
@@ -295,12 +295,12 @@ const ParagraphSpeech = (() => {
     }
     function start(key, raw, translated = false, targetLanguage) {
       const text = clean(raw);
-      if (!text) return failed("這一段沒有可朗讀的文字。");
+      if (!text) return failed(T("這一段沒有可朗讀的文字。"));
       if (
         !fallback &&
         (!engine || !Utterance || typeof engine.speak !== "function")
       )
-        return failed("這個瀏覽器沒有朗讀功能，請用支援語音朗讀的瀏覽器開啟。");
+        return failed(T("這個瀏覽器沒有朗讀功能，請用支援語音朗讀的瀏覽器開啟。"));
       const lang = language(text, translated, targetLanguage);
       detach();
       active = {

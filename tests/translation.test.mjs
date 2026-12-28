@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
 import { handle, origin as mac } from "../scripts/local.mjs";
+import "./language.mjs";
 
 const src = (path) => readFileSync(path, "utf8");
 const T = Function(src("public/translation.js") + "\nreturn Translation")();

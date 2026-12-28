@@ -1,0 +1,571 @@
+/* Tools for many papers at once: reading status, summaries, the search in all
+   notes, the references and the table. */
+.shelf-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0 4px;
+}
+.shelf-tools[hidden] {
+  display: none;
+}
+.shelf-tools button {
+  padding: 8px 12px;
+  min-height: 38px;
+  font-size: 14px;
+  color: var(--g);
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+.shelf-tools button:hover {
+  background: var(--hover);
+}
+
+/* To read, reading, read */
+.read-state {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--g);
+}
+.read-state:hover {
+  background: var(--hover);
+}
+.read-state select {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 3px 23px 3px 24px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+#shelf .read-state i {
+  position: absolute;
+  left: 8px;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--g);
+  border-radius: 50%;
+  pointer-events: none;
+}
+#shelf .read-state[data-state="reading"] i {
+  background: linear-gradient(90deg, var(--g) 50%, transparent 50%);
+}
+#shelf .read-state[data-state="done"] i {
+  background: var(--g);
+}
+.read-state svg.lucide {
+  position: absolute;
+  right: 6px;
+  pointer-events: none;
+}
+nav .is-read {
+  font-weight: 600;
+}
+
+/* One sentence under the title of each paper */
+.shelf-info .paper-brief {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  max-width: 100%;
+  margin: 6px 0 -2px -5px;
+  padding: 4px 5px;
+  font-size: 0.94rem;
+  line-height: 1.6;
+  text-align: left;
+  white-space: normal;
+  color: var(--g);
+}
+.paper-brief > span:first-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.paper-brief .ai-tag {
+  flex: none;
+  margin: 0.3em 0 0;
+}
+.brief-hint {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.brief-hint[hidden] {
+  display: none;
+}
+.brief-hint > span {
+  flex: 1;
+}
+#shelf .brief-hint .shelf-outline {
+  flex: none;
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 14px;
+}
+
+/* Papers to read that have no PDF here */
+.shelf-wishes h2,
+#noteHits h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 30px 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.shelf-wishes ul,
+#noteHits ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.shelf-wish {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--line);
+}
+.shelf-wish > div {
+  flex: 1;
+  min-width: 0;
+}
+.shelf-wish strong {
+  font:
+    600 1.12rem/1.3 Serif4,
+    Georgia,
+    serif;
+  letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
+}
+.shelf-wish button {
+  flex: none;
+}
+
+/* Notes and highlights that a search found */
+#noteHits {
+  margin-bottom: 26px;
+}
+#noteHits h2 span {
+  color: var(--muted);
+  font-size: 14px;
+}
+#noteHits li {
+  border-bottom: 1px solid var(--line);
+}
+#noteHits li button {
+  width: 100%;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 13px 8px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.6;
+}
+#noteHits li button > span {
+  min-width: 0;
+}
+#noteHits li svg.lucide {
+  margin-top: 0.25em;
+  color: var(--muted);
+}
+.hit-text,
+.hit-quote,
+#noteHits small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.hit-text {
+  font-size: 15px;
+}
+.hit-quote {
+  margin-top: 3px;
+  padding-left: 10px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+  font-size: 14px;
+}
+#noteHits small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+#noteHits mark {
+  background: #ffe9a3;
+  color: inherit;
+  border-radius: 2px;
+}
+#noteHits > button {
+  margin-top: 14px;
+}
+.note-found {
+  animation: note-found 2.4s ease-out;
+}
+@keyframes note-found {
+  0%,
+  55% {
+    box-shadow: 0 0 0 3px var(--g);
+  }
+}
+
+/* The research card in the reader */
+.card-brief {
+  margin: 0 0 12px;
+  font-family: inherit;
+  line-height: 1.7;
+}
+#side summary > span:not(.badge) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+#side summary small {
+  color: var(--muted);
+  font-weight: 400;
+}
+.card-quote {
+  padding: 12px 0 4px;
+}
+.card-quote + .card-quote {
+  border-top: 1px solid var(--line);
+}
+.card-quote blockquote {
+  margin: 0 0 6px;
+  padding-left: 11px;
+  border-left: 3px solid var(--line-strong);
+  line-height: 1.65;
+}
+.card-quote .row {
+  flex-wrap: wrap;
+}
+
+/* The list of references */
+dialog.study-refs {
+  width: min(760px, calc(100vw - 24px));
+  max-height: 88dvh;
+  overflow: auto;
+}
+.study-box > p {
+  margin: 6px 0 12px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.study-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.study-note > span {
+  flex: 1;
+}
+.ref-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ref-list li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ref-list li:last-child {
+  border: 0;
+}
+.ref-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.ref-list input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+}
+.ref-list label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ref-list li > button {
+  margin: 5px 0 0 22px;
+  padding: 5px 7px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: normal;
+  text-align: left;
+}
+.ref-list li > .ref-pick {
+  color: var(--g);
+  font-weight: 600;
+}
+.ref-list .ref-warn {
+  margin: 5px 0 0 29px;
+  font-family: inherit;
+  color: #992817;
+  font-size: 14px;
+}
+.study-refs .shelf-dialog-actions {
+  position: sticky;
+  bottom: -20px;
+  padding: 14px 0 20px;
+  margin-bottom: -20px;
+  background: var(--paper);
+  flex-wrap: wrap;
+}
+
+/* The table of all papers */
+.study-box [hidden] {
+  display: none;
+}
+dialog.study-table {
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  max-width: none;
+  max-height: none;
+}
+.study-table[open] {
+  display: flex;
+  flex-direction: column;
+}
+.study-table .study-box {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.study-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  margin-bottom: 12px;
+}
+.study-bar p {
+  flex: 1 1 280px;
+  margin: 0;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.study-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.study-actions button {
+  min-height: 40px;
+  padding: 8px 12px;
+  font-size: 14px;
+}
+.study-status {
+  color: var(--muted);
+  font-size: 14px;
+}
+.study-status:empty {
+  display: none;
+}
+.study-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.study-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+.study-table :is(td, th) {
+  min-width: 240px;
+  padding: 11px 12px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  font-weight: 400;
+}
+.study-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--soft);
+  font-weight: 600;
+}
+.study-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 200px;
+}
+.study-table thead th:first-child {
+  z-index: 3;
+}
+.study-table tbody th small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.study-table .table-title {
+  padding: 0;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.study-table .table-title:hover {
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.study-table
+  .study-box:not(.show-more)
+  [data-col]:is(
+    [data-col="f4"],
+    [data-col="f5"],
+    [data-col="f6"],
+    [data-col="f7"],
+    [data-col="f9"],
+    [data-col="f10"]
+  ) {
+  display: none;
+}
+.study-table textarea {
+  display: block;
+  width: 226px;
+  min-height: 64px;
+  margin: -4px -6px 0;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  line-height: 1.6;
+}
+.study-table textarea:hover {
+  border-color: var(--line-strong);
+}
+.study-table textarea:focus {
+  border-color: var(--g);
+  outline: 2px solid var(--line);
+}
+.study-table textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+.cell-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: 24px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cell-foot button,
+.cell-notes button {
+  margin: 0;
+  padding: 3px 6px;
+  font-size: 13px;
+}
+.cell-foot .ai-tag {
+  margin: 0;
+}
+.cell-notes {
+  margin: 0;
+  padding: 0 0 0 16px;
+  line-height: 1.6;
+}
+.cell-notes li {
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.cell-notes button {
+  display: inline-flex;
+}
+
+@media (max-width: 680px) {
+  .shelf-tools {
+    padding-top: 10px;
+    gap: 6px;
+  }
+  .shelf-tools button {
+    padding-inline: 10px;
+  }
+  .brief-hint {
+    flex-wrap: wrap;
+  }
+  .brief-hint > span {
+    flex: 1 1 calc(100% - 80px);
+  }
+  .shelf-wish {
+    flex-wrap: wrap;
+  }
+  .shelf-wish > div {
+    flex-basis: 100%;
+  }
+  .read-state select {
+    padding-block: 6px;
+  }
+  .study-refs .shelf-dialog-actions button {
+    flex: 1 1 auto;
+  }
+  dialog.study-table {
+    width: 100vw;
+    height: 100dvh;
+    border-radius: 0;
+    padding: 14px;
+  }
+  .study-table tr > :first-child {
+    min-width: 150px;
+  }
+  .study-table .table-title {
+    font-size: 13px;
+  }
+  .study-bar p {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-found {
+    animation: none;
+    outline: 3px solid var(--g);
+  }
+}

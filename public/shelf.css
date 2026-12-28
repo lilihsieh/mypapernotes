@@ -109,6 +109,13 @@ body.at-library {
   height: 23px;
   width: 1px;
 }
+#otherLanguage {
+  flex: none;
+  padding: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--g);
+}
 #shelf {
   width: min(var(--shelf-width), 100% - 2 * var(--edge));
   margin: auto;
@@ -148,6 +155,7 @@ body.at-library {
   align-items: center;
 }
 .shelf-top {
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 16px;
   margin-bottom: 30px;
@@ -417,20 +425,9 @@ body.at-library {
   border-radius: 2px;
   background: var(--g);
 }
-#shelfTabs button[data-filter] span {
-  display: inline-grid;
-  place-items: center;
-  font-weight: 600;
-  background: var(--soft);
+#shelfTabs button[data-status] span {
+  font-weight: 400;
   color: var(--muted);
-  border-radius: 8px;
-  padding: 2px 7px;
-  min-width: 25px;
-  font-size: 14px;
-}
-#shelfTabs button[aria-pressed="true"] span {
-  background: var(--hover);
-  color: var(--g);
 }
 #shelfTabs .selected-folder {
   min-height: auto;
@@ -452,9 +449,6 @@ body.at-library {
   color: var(--muted);
   gap: 12px;
   flex: none;
-}
-.shelf-controls button {
-  font-weight: 400;
 }
 .shelf-sort {
   display: flex;
@@ -920,6 +914,7 @@ dialog.shelf-dialog {
   filter: drop-shadow(0 0 2px black);
 }
 .shelf-dialog-actions {
+  flex-wrap: wrap;
   gap: 9px;
   justify-content: flex-end;
   border-top: 1px solid var(--line);
@@ -1070,7 +1065,7 @@ dialog.shelf-dialog {
   .shelf-actions {
     gap: 8px;
   }
-  .shelf-actions button {
+  #shelf .shelf-actions button {
     padding-inline: 12px;
   }
   .shelf-paper {
@@ -1129,7 +1124,7 @@ dialog.shelf-dialog {
   .shelf-actions {
     gap: 6px;
   }
-  .shelf-actions button {
+  #shelf .shelf-actions button {
     padding-inline: 10px;
   }
 }
@@ -1139,8 +1134,8 @@ dialog.shelf-dialog {
   }
   .at-library header {
     display: grid;
-    grid-template-columns: 1fr auto auto;
-    gap: 10px 12px;
+    grid-template-columns: 1fr auto auto auto;
+    gap: 10px 8px;
     height: auto;
     padding-block: 12px 15px;
   }
@@ -1157,7 +1152,7 @@ dialog.shelf-dialog {
     padding: 8px;
     gap: 5px;
   }
-  .at-library header #enableAI span {
+  .at-library header #enableAI > span {
     display: inline;
   }
   .at-library header .shelf-divider {
@@ -1243,10 +1238,11 @@ dialog.shelf-dialog {
   }
   #shelfTabs:has(.selected-folder) {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
-    gap: clamp(7px, 2.6vw, 14px);
+    grid-template-columns: repeat(4, auto) 1fr;
+    gap: 2px clamp(9px, 4vw, 18px);
   }
   #shelfTabs .selected-folder {
+    grid-column: 1/-1;
     min-width: 0;
     max-width: 100%;
     width: fit-content;
@@ -1254,13 +1250,8 @@ dialog.shelf-dialog {
     padding: 7px 8px;
     font-size: 14px;
   }
-  #shelfTabs:has(.selected-folder) button[data-filter] {
-    gap: 4px;
-  }
-  #shelfTabs:has(.selected-folder) button[data-filter] span {
-    font-size: 13px;
-    padding: 2px 5px;
-    min-width: 22px;
+  #shelfTabs button[data-status] {
+    gap: 5px;
   }
   .shelf-controls {
     width: 100%;
@@ -1268,7 +1259,6 @@ dialog.shelf-dialog {
     gap: 6px;
     flex-wrap: wrap;
   }
-  .shelf-controls button,
   .shelf-sort select {
     min-height: 37px;
     padding-block: 7px;
@@ -1280,8 +1270,7 @@ dialog.shelf-dialog {
     width: 100%;
     border-bottom: 1px solid var(--line);
   }
-  .shelf-sort,
-  .shelf-controls button {
+  .shelf-sort {
     font-size: 14px;
   }
   .shelf-paper {
@@ -1378,17 +1367,14 @@ dialog.shelf-dialog {
   .shelf-folder {
     height: 117px;
   }
-  .shelf-controls:has(#folderAdd:not([hidden])) #comparePapers svg {
-    display: none;
-  }
-  .shelf-controls :is(#comparePapers, #folderAdd) {
-    padding-inline: 3px;
-  }
   .folder-copy strong {
     font-size: 0.97rem;
   }
   #shelfTabs {
     gap: 6px 14px;
+  }
+  .shelf-dialog-actions button {
+    padding: 10px;
   }
 }
 @media (max-width: 380px) {
@@ -1397,6 +1383,10 @@ dialog.shelf-dialog {
   }
   .read-meter {
     display: none;
+  }
+  #shelf .shelf-actions button {
+    padding-inline: 5px;
+    font-size: 13px;
   }
   #shelfTabs button {
     font-size: 14px;
@@ -1407,9 +1397,6 @@ dialog.shelf-dialog {
   }
   #shelfTabs .selected-folder .folder-dot {
     display: none;
-  }
-  .shelf-dialog-actions button {
-    padding: 10px;
   }
   .shelf-dialog .color-set {
     gap: 10px;

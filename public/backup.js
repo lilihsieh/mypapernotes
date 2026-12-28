@@ -10,6 +10,7 @@ const MarginBackup = (() => {
     "margin.speechRate",
     "margin.translationLanguage",
     "margin.geminiAuto",
+    "margin.language",
   ];
   const req = (r) =>
     new Promise((ok, no) => {
@@ -20,27 +21,45 @@ const MarginBackup = (() => {
     new Promise((ok, no) => {
       tx.oncomplete = ok;
       tx.onabort = () =>
-        no(tx.error || Error("還原已取消，原有的論文和筆記保持不變。"));
+        no(tx.error || Error(T("還原已取消，原有的論文和筆記保持不變。")));
       tx.onerror = () => {};
     });
   const validId = (id) => Number.isSafeInteger(id) && id > 0;
   const require = (condition) => {
     if (!condition)
-      throw Error("備份檔案格式不正確或版本不相容。原有資料沒有變更。");
+      throw Error(T("備份檔案格式不正確或版本不相容。原有資料沒有變更。"));
   };
   async function snapshot(db) {
-    const tx = db.transaction(["docs", "folders", "descriptions"], "readonly"),
+    const tx = db.transaction(
+        ["docs", "summaries", "folders", "descriptions"],
+        "readonly",
+      ),
       finished = done(tx);
-    const [docs, folders, keys, values] = await Promise.all([
+    const [docs, summaries, folders, keys, values] = await Promise.all([
       req(tx.objectStore("docs").getAll()),
+      req(tx.objectStore("summaries").getAll()),
       req(tx.objectStore("folders").getAll()),
       req(tx.objectStore("descriptions").getAllKeys()),
       req(tx.objectStore("descriptions").getAll()),
     ]);
     await finished;
-    for (const paper of docs) paper.file = await ownFile(paper);
-    return { docs, folders, descriptions: keys.map((k, i) => [k, values[i]]) };
+    // Opening a paper is only noted in the list, not in the paper itself.
+    const opened = new Map(summaries.map((s) => [s.id, s.lastOpened || 0]));
+    for (const paper of docs) {
+      paper.file = await ownFile(paper);
+      paper.lastOpened = Math.max(
+        paper.lastOpened || 0,
+        opened.get(paper.id) || 0,
+      );
+    }
+    return { docs, folders, ...sorted(keys.map((k, i) => [k, values[i]])) };
   }
+  // Reading status, tables and the reading list have their own place in the
+  // file. Versions of the website that do not know them can still restore it.
+  const sorted = (pairs) => ({
+    descriptions: pairs.filter(([key]) => !Catalog.isExtra(key)),
+    extras: pairs.filter(([key]) => Catalog.isExtra(key)),
+  });
   function allowedPreferences(settings) {
     return Object.fromEntries(
       prefs
@@ -70,6 +89,7 @@ const MarginBackup = (() => {
         docs,
         folders: data.folders,
         descriptions: data.descriptions,
+        extras: data.extras || [],
         settings: allowedPreferences(settings),
         created: new Date().toISOString(),
       }),
@@ -220,11 +240,20 @@ const MarginBackup = (() => {
         .arrayBuffer()
         .catch(() => null);
       if (!first || !new TextDecoder().decode(first).includes("%PDF-"))
-        throw Error("「" + record.title + "」的 PDF 檔案讀不到或不完整。");
+        throw Error(T("「{0}」的 PDF 檔案讀不到或不完整。", record.title));
       offset += meta.size;
       progress(offset / file.size);
     }
     require(offset === file.size);
+    // A tab with an older version puts everything in one list.
+    const pairs = sorted(data.descriptions.filter(Array.isArray));
+    data.extras = cleanExtras(
+      [...pairs.extras, ...(Array.isArray(data.extras) ? data.extras : [])],
+      ids,
+    );
+    data.descriptions = data.descriptions.filter(
+      (pair) => !pairs.extras.includes(pair),
+    );
     for (const f of data.folders) {
       require(
         f &&
@@ -254,6 +283,25 @@ const MarginBackup = (() => {
     );
     data.settings = allowedPreferences(data.settings);
     return data;
+  }
+  // These details are extras: a damaged one is left out, and the papers and
+  // notes are restored all the same.
+  function cleanExtras(pairs, ids) {
+    const kept = new Map();
+    for (const pair of pairs) {
+      if (!Array.isArray(pair) || !Catalog.isExtra(pair[0])) continue;
+      const [key, value] = pair,
+        id = Number(key.match(/^study:(-?\d+)$/)?.[1]);
+      if (key.startsWith("wish:")) {
+        const work = Catalog.cleanWork(value?.work);
+        if (work && key.length < 500)
+          kept.set(key, { work, added: Number(value.added) || 0 });
+      } else if (ids.has(id)) {
+        const study = Catalog.cleanStudy(value);
+        if (Object.keys(study).length) kept.set(key, study);
+      }
+    }
+    return [...kept];
   }
   async function merge(db, data) {
     const loaded = [];
@@ -315,6 +363,13 @@ const MarginBackup = (() => {
             key,
           );
         else descriptions.add(value, newIds.get(key));
+      }
+      for (const [key, value] of data.extras || []) {
+        if (!key.startsWith("study:")) descriptions.put(value, key);
+        else {
+          const id = newIds.get(Number(key.slice(6)));
+          descriptions.put(value, Catalog.studyKey(id));
+        }
       }
       await finished;
       return { empty, copies, count: data.docs.length };

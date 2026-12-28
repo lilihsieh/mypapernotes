@@ -51,12 +51,16 @@ function layout() {
   document.body.classList.toggle("hideright", mobile());
   tools();
 }
+// An open window covers the whole page, so messages have to appear inside it.
+const toastBox = $("#toast");
 function toast(s) {
   clearTimeout(timer);
-  $("#toast").textContent = s;
-  $("#toast").hidden = false;
-  timer = setTimeout(() => ($("#toast").hidden = true), 3000);
+  (d.open ? d : document.body).append(toastBox);
+  toastBox.textContent = s;
+  toastBox.hidden = false;
+  timer = setTimeout(() => (toastBox.hidden = true), 3000);
 }
+d.addEventListener("close", () => document.body.append(toastBox));
 // Local file work can run alongside a model request. Each operation owns its
 // node so an older page finishing cannot change the new page's percentage.
 function localTask(id, label, host = $("#paperTasks")) {
@@ -89,7 +93,7 @@ function modal(t, h) {
     '<div class="row spread"><h3>' +
     t +
     "</h3>" +
-    B("x", "", "d.close()", "", "Close") +
+    B("x", "", "d.close()", "", T("關閉")) +
     "</div>" +
     h;
   d.showModal();
@@ -101,7 +105,7 @@ function save(options) {
   if (!db || !doc) return;
   Catalog.write(db, doc, options)
     .then(() => Shelf.changed())
-    .catch(() => toast("儲存失敗，請檢查瀏覽器空間或重新整理網頁。"));
+    .catch(() => toast(T("儲存失敗，請檢查瀏覽器空間或重新整理網頁。")));
 }
 async function startLibrary() {
   Shelf.init();
@@ -112,29 +116,35 @@ async function startLibrary() {
   aiLabel();
   let work;
   const loading = setTimeout(() => {
-    work = localTask("startup", "載入我的論文");
+    work = localTask("startup", T("載入我的論文"));
   }, 180);
   try {
     const last = readPreference("current");
     db = await Catalog.open(last === null ? null : Number(last), () => {
       clearTimeout(loading);
       work?.stop();
-      Shelf.message("請先關閉其他開著舊版網站的分頁，論文會自動載入。");
+      Shelf.message(T("請先關閉其他開著舊版網站的分頁，論文會自動載入。"));
     });
     db.onversionchange = () => {
       db.close();
-      toast("網站已更新，請重新整理這個分頁。");
+      toast(T("網站已更新，請重新整理這個分頁。"));
     };
     if (last === "0") savePreference("current", "");
     await Shelf.refresh();
     clearTimeout(loading);
-    work?.done("論文已就緒");
+    work?.done(T("論文已就緒"));
+    // The paper that was open when the language changed.
+    const reading = Number(readPreference("margin.reopen", "sessionStorage"));
+    if (reading) {
+      sessionStorage.removeItem("margin.reopen");
+      loadDoc(reading);
+    }
     repairLibrary();
   } catch {
     clearTimeout(loading);
     work?.stop();
     Shelf.message(
-      "無法開啟存在這台裝置的論文。請使用一般瀏覽器分頁並允許網站儲存資料。",
+      T("無法開啟存在這台裝置的論文。請使用一般瀏覽器分頁並允許網站儲存資料。"),
       true,
     );
   }
@@ -151,7 +161,7 @@ async function repairLibrary() {
       MarginBackup.repair(db),
     );
     savePreference("margin.filesChecked", "1");
-    if (count) toast("已修復 " + count + " 篇論文的 PDF 檔案。");
+    if (count) toast(T("已修復 {0} 篇論文的 PDF 檔案。", count));
   } catch {}
 }
 
@@ -180,10 +190,10 @@ function changeSpeechRate(value) {
 }
 const playState = (state) =>
   ({
-    playing: ["pause", "暫停朗讀"],
-    loading: ["pause", "暫停朗讀"],
-    paused: ["play", "繼續朗讀"],
-    ended: ["play", "重新朗讀"],
+    playing: ["pause", T("暫停朗讀")],
+    loading: ["pause", T("暫停朗讀")],
+    paused: ["play", T("繼續朗讀")],
+    ended: ["play", T("重新朗讀")],
   })[state];
 function updateSpeechButtons() {
   const current = speaker.current;
@@ -201,7 +211,7 @@ function updateSpeechButtons() {
     const on = enabled && b.matches(selected);
     const [icon, label] = on
       ? playState(current.state)
-      : ["speaker", b.dataset.layer === "2" ? "朗讀譯文" : "朗讀原文"];
+      : ["speaker", b.dataset.layer === "2" ? T("朗讀譯文") : T("朗讀原文")];
     b.toggleAttribute("data-speaking", !!on);
     b.title = label;
     b.setAttribute("aria-label", label);
@@ -239,10 +249,10 @@ function showPlayback(state) {
   if (panel.dataset.status !== id) {
     panel.dataset.status = id;
     const label = {
-      playing: translated ? "正在朗讀譯文" : "正在朗讀原文",
-      loading: "準備朗讀",
-      paused: "已暫停",
-      ended: "朗讀完成",
+      playing: translated ? T("正在朗讀譯文") : T("正在朗讀原文"),
+      loading: T("準備朗讀"),
+      paused: T("已暫停"),
+      ended: T("朗讀完成"),
     }[state.state];
     const [icon, action] = playState(state.state);
     const button = $("#readToggle");
@@ -251,8 +261,8 @@ function showPlayback(state) {
     button.setAttribute("aria-label", action);
     $("#readStatus").textContent = label;
     $("#readStatus").title = state.offline
-      ? "使用本機備用語音"
-      : "使用裝置內建語音";
+      ? T("使用本機備用語音")
+      : T("使用裝置內建語音");
     $("#readTrack").setAttribute("aria-label", label);
     $("#readRate").value = String(rate);
     panel.hidden = false;
@@ -276,7 +286,7 @@ function openDoc(obj) {
   obj.lastOpened = Date.now();
   if (db)
     Catalog.write(db, obj, { opened: true }).catch(() =>
-      toast("無法更新最近閱讀的紀錄。"),
+      toast(T("無法更新最近閱讀的紀錄。")),
     );
   speaker.stop();
   $("#task-index")?.remove();
@@ -294,7 +304,8 @@ function openDoc(obj) {
   clearSelection();
   const migrated = Annotations.migrate(doc);
   if (migrated.changed) save();
-  if (migrated.ambiguous) toast("有重複的舊標記，請到 Notes 點「選擇位置」。");
+  if (migrated.ambiguous)
+    toast(T("有重複的舊標記，請到「筆記」點「選擇位置」。"));
   byPage = false;
   openedTranslations.clear();
   foldedTranslations.clear();
@@ -304,6 +315,7 @@ function openDoc(obj) {
   size = typeSettings.size;
   pdf = null;
   savePreference("current", doc.id);
+  Study.opened(doc.id);
   page = doc.pos || 0;
   mode = !Object.keys(doc.paragraphTranslations || {}).length ? 1 : 0;
   raw = false;
@@ -321,30 +333,37 @@ function readingNavigation() {
   if (raw || byPage) {
     return (
       "<div class=row>" +
-      B("chevron-left", "", "jump(page-1)", "", "Previous") +
-      '<input aria-label="Page" value="' +
+      B("chevron-left", "", "jump(page-1)", "", T("上一頁")) +
+      '<input aria-label="' +
+      T("頁碼") +
+      '" value="' +
       (page + 1) +
       '" onchange="jump(+this.value-1)"> &nbsp;/ ' +
       doc.parts.length +
-      B("chevron-right", "", "jump(page+1)", "", "Next") +
+      B("chevron-right", "", "jump(page+1)", "", T("下一頁")) +
       "</div>"
     );
   }
-  if (!sections().length) return '<div class="section-current">全文</div>';
+  if (!sections().length)
+    return '<div class="section-current">' + T("全文") + "</div>";
   const k = Math.max(0, activeHeading);
-  const title = E(sections()[k]?.title || "全文");
+  const title = E(sections()[k]?.title || T("全文"));
   return (
     '<div class="row section-nav">' +
-    B("chevron-left", "", "stepSection(-1)", "", "上一節") +
+    B("chevron-left", "", "stepSection(-1)", "", T("上一節")) +
     '<button class="section-current" title="' +
     title +
-    '" aria-label="章節目錄" onclick="sectionList()">' +
-    "<span>" +
+    '" aria-label="' +
+    T("章節目錄") +
+    '" onclick="sectionList()"><span>' +
     title +
     "</span>" +
     I("chevron-down") +
-    "</button>" +
-    '<button title="下一節" aria-label="下一節" onclick="stepSection(1)" ' +
+    '</button><button title="' +
+    T("下一節") +
+    '" aria-label="' +
+    T("下一節") +
+    '" onclick="stepSection(1)" ' +
     (k >= sections().length - 1 ? "disabled" : "") +
     ">" +
     I("chevron-right") +
@@ -358,7 +377,7 @@ function stepSection(dir) {
 }
 function sectionList() {
   modal(
-    "Sections",
+    T("章節"),
     '<div class="section-list">' +
       sections()
         .map((r, k) =>
@@ -377,29 +396,33 @@ function sectionList() {
 function tools() {
   $("#tools").innerHTML =
     (hidden("left")
-      ? B("panel-left", "", "toggle(&quot;left&quot;)", "", "Outline")
+      ? B("panel-left", "", "toggle(&quot;left&quot;)", "", T("大綱"))
       : "") +
     readingNavigation() +
     '<span class="divider wide"></span><div class="row wide">' +
-    B("minus", "", "zoom(-10)", "", "Zoom out") +
+    B("minus", "", "zoom(-10)", "", T("縮小")) +
     B("", size + "%", "zoom(100-size)") +
-    B("plus", "", "zoom(10)", "", "Zoom in") +
-    "</div><button id=typeButton class=type-button title='閱讀排版 · 行距與字距' aria-label='閱讀排版 · 行距與字距' aria-haspopup=dialog onclick='typePanel()'>Aa</button><div class=push></div>" +
+    B("plus", "", "zoom(10)", "", T("放大")) +
+    '</div><button id=typeButton class=type-button title="' +
+    T("閱讀排版 · 行距與字距") +
+    '" aria-label="' +
+    T("閱讀排版 · 行距與字距") +
+    '" aria-haspopup=dialog onclick="typePanel()">Aa</button><div class=push></div>' +
     B(
       "languages",
-      raw ? "PDF" : mode ? "Original" : "Bilingual",
+      raw ? "PDF" : mode ? T("原文") : T("雙語"),
       "modes()",
       mode && !raw ? "" : "active",
     ) +
-    B("search", "", "findText()", "", "Search") +
+    B("search", "", "findText()", "", T("搜尋")) +
     B(
       "bookmark",
       "",
       "bookmark()",
       doc.saved.includes(page) ? "active" : "",
-      "Bookmark",
+      T("加入書籤"),
     ) +
-    B("panel-right", "", "toggle(&quot;right&quot;)", "", "Research tools");
+    B("panel-right", "", "toggle(&quot;right&quot;)", "", T("研究工具"));
 }
 const defaults = { size: 100, lines: 1.9, tracking: 2 };
 const typeSettings = { ...defaults };
@@ -424,7 +447,7 @@ function applyType() {
 }
 function measure(key) {
   const n = typeSettings[key];
-  return key === "lines" ? n.toFixed(1) + " 倍" : n + "%";
+  return key === "lines" ? T("{0} 倍", n.toFixed(1)) : n + "%";
 }
 function setType(key, value) {
   const [min, max] = limits[key];
@@ -459,7 +482,11 @@ function resetType() {
 }
 function typePanel() {
   const pos = $("#typeButton").getBoundingClientRect();
-  const rows = Object.entries({ size: "字級", lines: "行距", tracking: "字距" })
+  const rows = Object.entries({
+    size: T("字級"),
+    lines: T("行距"),
+    tracking: T("字距"),
+  })
     .map(([key, label]) => {
       const [min, max, step] = limits[key];
       return (
@@ -494,14 +521,16 @@ function typePanel() {
     })
     .join("");
   modal(
-    "閱讀排版",
+    T("閱讀排版"),
     raw
-      ? '<p class="fixed-note">PDF 保留原始排版。切換到原文即可調整行距和字距。</p>' +
-          B("book-open", "切換到原文", "switchMode(1);typePanel()", "green")
+      ? '<p class="fixed-note">' +
+          T("PDF 保留原始排版。切換到原文即可調整行距和字距。") +
+          "</p>" +
+          B("book-open", T("切換到原文"), "switchMode(1);typePanel()", "green")
       : rows +
           '<div class="row spread type-footer">' +
-          B("", "恢復預設", "resetType()", "muted") +
-          B("check", "完成", "d.close()", "green") +
+          B("", T("恢復預設"), "resetType()", "muted") +
+          B("check", T("完成"), "d.close()", "green") +
           "</div>",
   );
   d.className = "type-settings";
@@ -546,7 +575,7 @@ const sections = () =>
 async function indexOlderPaper(paper) {
   if (!paper.id || paper.sectionVersion === PaperOutline.version) return;
   indexing = paper;
-  const work = localTask("index", "準備辨識章節");
+  const work = localTask("index", T("準備辨識章節"));
   outline();
   try {
     const reader = paper.file && (pdf || (await parse(paper.file)));
@@ -557,8 +586,8 @@ async function indexOlderPaper(paper) {
           if (paper !== doc) throw new Error("Paper changed");
           work.step(
             i === reader.numPages
-              ? "整理段落與小標"
-              : "辨識章節 · " + (i + 1) + " / " + reader.numPages,
+              ? T("整理段落與小標")
+              : T("辨識章節 · {0} / {1}", i + 1, reader.numPages),
             0.06 + (0.86 * i) / reader.numPages,
           );
         })
@@ -587,7 +616,7 @@ async function indexOlderPaper(paper) {
     paper.sections = PaperOutline.bodySections(paper.sections, paper.layouts);
     paper.sectionVersion = PaperOutline.version;
     save();
-    work.done("章節整理完成");
+    work.done(T("章節整理完成"));
   } catch {
     work.stop();
     if (paper === doc)
@@ -711,17 +740,19 @@ function outline() {
   const chapters = sections().length,
     pages = byPage || raw;
   const tabs =
-    '<div class="nav-switch">' +
-    '<button onclick="chooseOutline(false)" aria-pressed="' +
+    '<div class="nav-switch"><button onclick="chooseOutline(false)" aria-pressed="' +
     !pages +
     '" class="' +
     (!pages ? "selected" : "") +
-    '">Sections</button>' +
-    '<button onclick="chooseOutline(true)" aria-pressed="' +
+    '">' +
+    T("章節") +
+    '</button><button onclick="chooseOutline(true)" aria-pressed="' +
     pages +
     '" class="' +
     (pages ? "selected" : "") +
-    '">Pages</button></div>';
+    '">' +
+    T("頁面") +
+    "</button></div>";
   const entries = !pages
     ? chapters
       ? sections()
@@ -744,10 +775,10 @@ function outline() {
               "</span></button>",
           )
           .join("")
-      : B("book-open", "全文", "jump(0,false)", "active")
+      : B("book-open", T("全文"), "jump(0,false)", "active")
     : doc.parts
-        .map((p, i) =>
-          B("", E(p[0]), "jump(" + i + ")", i === page ? "active" : ""),
+        .map((_, i) =>
+          B("", E(pageName(i)), "jump(" + i + ")", i === page ? "active" : ""),
         )
         .join("");
   nav.innerHTML =
@@ -755,28 +786,31 @@ function outline() {
     (!chapters && !pages
       ? '<small class="toc-hint">' +
         (indexing === doc
-          ? "正在辨識章節…"
-          : "未辨識到章節小標，已連續顯示全文。") +
+          ? T("正在辨識章節…")
+          : T("未辨識到章節小標，已連續顯示全文。")) +
         "</small>"
       : "") +
     entries +
     (!raw && doc.layouts?.some((l) => l?.publication?.length)
-      ? B("file-text", "出版資訊", "openPublication()", "show-publication")
+      ? B("file-text", T("出版資訊"), "openPublication()", "show-publication")
       : "") +
     "<hr>" +
     B(
       "bookmark",
-      "Bookmarks<span>" + doc.saved.length + "</span>",
+      T("書籤") + "<span>" + doc.saved.length + "</span>",
       "bookmarks()",
     ) +
-    (db ? B("folder-plus", "管理資料夾", "Shelf.manageCurrent()") : "") +
-    B("network", "找相關論文", "Finder.open('paper:' + doc.id)") +
-    B("quote", "Cite paper", "cite()") +
-    B("settings-2", "Research focus", "profileSettings('topic')");
+    (db ? Study.readerButton() : "") +
+    (db ? B("folder-plus", T("管理資料夾"), "Shelf.manageCurrent()") : "") +
+    B("network", T("找相關論文"), "Finder.open('paper:' + doc.id)") +
+    B("quote", T("引用這篇論文"), "cite()") +
+    B("settings-2", T("研究方向"), "profileSettings('topic')");
   nav.scrollTop = scroll;
   keepVisible(nav.querySelector("button.active"));
   $("#bottom").innerHTML =
-    '<div class="row spread"><small>Reading progress</small><b class=accent id=readingPercent></b></div><div class=progress><div id=readingBar></div></div>';
+    '<div class="row spread"><small>' +
+    T("閱讀進度") +
+    "</small><b class=accent id=readingPercent></b></div><div class=progress><div id=readingBar></div></div>";
   readingProgress();
 }
 // Keep a page coordinate on every source slice without making it a visual
@@ -811,7 +845,7 @@ function rootText(i, layer, s, e, attributes = "", block) {
   );
 }
 function listenButton(key, translation = false) {
-  const label = translation ? "朗讀譯文" : "朗讀原文";
+  const label = translation ? T("朗讀譯文") : T("朗讀原文");
   return (
     '<button class="para-speak" type="button" data-speak="' +
     key +
@@ -849,9 +883,12 @@ function legacyTranslation(i) {
     i +
     '"><summary>' +
     I("languages") +
-    "舊版譯文</summary>" +
+    T("舊版譯文") +
+    "</summary>" +
     (text ? translatedText(i, text) : "") +
-    (old ? '<div class="zh">先前完成的部分譯文\n' + E(old) + "</div>" : "") +
+    (old
+      ? '<div class="zh">' + T("先前完成的部分譯文\n{0}", E(old)) + "</div>"
+      : "") +
     "</details>"
   );
 }
@@ -887,9 +924,10 @@ function publicationHTML() {
   return (
     '<details id="publication"><summary>' +
     I("file-text") +
-    "出版資訊<span>" +
-    flow.publication.length +
-    " 項</span>" +
+    T("出版資訊") +
+    "<span>" +
+    T("{0} 項", flow.publication.length) +
+    "</span>" +
     I("chevron-down") +
     '</summary><div class="publication-body">' +
     flow.publication
@@ -921,7 +959,7 @@ function renderFlow() {
         ">" +
         E(label) +
         (doc.ocrPages?.[i]
-          ? "<span class=tag>OCR · 請核對掃描原圖</span>"
+          ? "<span class=tag>" + T("OCR · 請核對掃描原圖") + "</span>"
           : "") +
         "</h2>";
     if (byPage && layout?.start)
@@ -957,7 +995,7 @@ function renderFlow() {
           ">" +
           (t.trim()
             ? ""
-            : B("eye", "無文字層 · 查看 PDF", "page=" + i + ";showPDF()")) +
+            : B("eye", T("無文字層 · 查看 PDF"), "page=" + i + ";showPDF()")) +
           "</div>";
       } else {
         if (r.join === undefined || (byPage && n === 0)) {
@@ -1043,12 +1081,18 @@ function bookmark() {
   outline();
   tools();
 }
+// The names of pages are stored in English.
+function pageName(i) {
+  const name = doc.parts[i][0],
+    n = name.match(/^Page (\d+)$/)?.[1];
+  return n && !english ? T("第 {0} 頁", n) : name;
+}
 function bookmarks() {
   modal(
-    "Bookmarks",
+    T("書籤"),
     doc.saved
-      .map((i) => B("bookmark", E(doc.parts[i][0]), "jump(" + i + ")"))
-      .join("") || "點選閱讀工具列的書籤圖示，即可收藏目前章節。",
+      .map((i) => B("bookmark", E(pageName(i)), "jump(" + i + ")"))
+      .join("") || T("點選閱讀工具列的書籤圖示，即可收藏目前章節。"),
   );
 }
 function jump(i, glow = true) {
@@ -1132,7 +1176,7 @@ function draw() {
   art.innerHTML =
     '<div class="row spread meta">' +
     "<span class=tag>PDF</span>" +
-    B("file-text", "View PDF", "showPDF()") +
+    B("file-text", T("看 PDF"), "showPDF()") +
     "</div>" +
     (titleEnd ? "" : "<h1>" + E(doc.title) + "</h1>") +
     '<div class="meta article-author">' +
@@ -1146,7 +1190,9 @@ function draw() {
 }
 function translationLanguageField(autoSave = true) {
   return (
-    '<label class="translation-language">AI 翻譯語言<select name="translationLanguage"' +
+    '<label class="translation-language">' +
+    T("AI 翻譯語言") +
+    '<select name="translationLanguage"' +
     (autoSave ? ' onchange="setTranslationLanguage(this.value)"' : "") +
     ">" +
     Object.entries(Translation.languages)
@@ -1180,14 +1226,22 @@ function setTranslationLanguage(code) {
 }
 function modes() {
   modal(
-    "Reading mode",
-    B("book-open", "Original · 原文", "switchMode(1)") +
-      B("languages", "Bilingual · 雙語對照", "switchMode(0)") +
+    T("閱讀模式"),
+    B("book-open", T("原文"), "switchMode(1)") +
+      B("languages", T("雙語對照"), "switchMode(0)") +
       translationLanguageField() +
-      '<small class="paragraph-hint">點段落旁的翻譯圖示，或反白文字後選「翻譯」。雙語對照會展開所選語言的已存譯文。</small>' +
-      B("file-text", "PDF · 保留圖表排版", "showPDF()") +
+      '<small class="paragraph-hint">' +
+      T(
+        "點段落旁的翻譯圖示，或反白文字後選「翻譯」。雙語對照會展開所選語言的已存譯文。",
+      ) +
+      "</small>" +
+      B("file-text", T("PDF · 保留圖表排版"), "showPDF()") +
       "<hr>" +
-      B("", "Aa　閱讀排版 · 字級、行距與字距", "d.close();typePanel()"),
+      B(
+        "",
+        "<b>Aa</b>" + T("閱讀排版 · 字級、行距與字距"),
+        "d.close();typePanel()",
+      ),
   );
 }
 function switchMode(n) {
@@ -1208,8 +1262,10 @@ function showPDF() {
 }
 function findText() {
   modal(
-    "Search paper",
-    '<input id=q placeholder="搜尋關鍵字…" oninput="results(this.value)"><div id=results></div>',
+    T("搜尋這篇論文"),
+    '<input id=q placeholder="' +
+      T("搜尋關鍵字…") +
+      '" oninput="results(this.value)"><div id=results></div>',
   );
   $("#q").focus();
 }
@@ -1230,7 +1286,7 @@ function results(q) {
           E(text.slice(j + query.length, j + query.length + 95)) +
           B(
             "languages",
-            "段落譯文",
+            T("段落譯文"),
             "goTranslation('" + block.key + "')",
             "ref",
           ) +
@@ -1242,7 +1298,7 @@ function results(q) {
     translated.join("") +
       matches(q)
         .map((i) => hit(i, q))
-        .join("") || "沒有符合的段落";
+        .join("") || T("沒有符合的段落");
 }
 function goTranslation(key) {
   const block = flow.blocks.get(key);
@@ -1277,49 +1333,68 @@ function hit(i, q) {
   );
 }
 function ref(i) {
-  return B(
-    "book-open",
-    E(doc.parts[i][0]) + " · " + (i + 1),
-    "jump(" + i + ")",
-    "ref",
-  );
+  return B("book-open", E(pageName(i)), "jump(" + i + ")", "ref");
 }
 
 const fields = [
   [
     "crosshair",
-    "Research Question",
+    T("研究問題"),
     /hypothes|aim of|we investigate|we examine|we explor|research question/i,
   ],
   [
     "flask-conical",
-    "Methodology",
+    T("研究方法"),
     /participants|we recruited|we conducted|subjects were|experiment involved/i,
     "#ede9fc",
     "#7854be",
   ],
   [
     "lightbulb",
-    "Key Findings",
+    T("主要發現"),
     /we found|results (show|indicat|suggest)|findings (show|suggest)|significant (effect|difference)/i,
     "#fff1d5",
     "#b88012",
   ],
   [
     "triangle-alert",
-    "Limitations",
+    T("研究限制"),
     /limitation|limited by|caution should|cannot rule out/i,
     "#ffebe4",
     "#b95f42",
   ],
-  ["users", "Participants", /participants|volunteers|subjects were/i],
+  ["users", T("參與者"), /participants|volunteers|subjects were/i],
   [
     "network",
-    "Variables",
+    T("研究變項"),
     /dependent variable|independent variable|measured|outcome measure/i,
   ],
-  ["brain", "Future Research", /future (work|stud|research)|further research/i],
+  ["brain", T("未來研究"), /future (work|stud|research)|further research/i],
+  [
+    "scroll-text",
+    T("研究背景"),
+    /little is known|previous (work|research|studies)|prior (work|research|studies)|however,|motivated by/i,
+  ],
+  [
+    "award",
+    T("主要貢獻"),
+    /contribut|we (present|introduce|propose)|novel (approach|method|system)/i,
+    "#e4f3ec",
+    "#2f7d5b",
+  ],
+  [
+    "book-marked",
+    T("關鍵名詞"),
+    /(is|are) defined as|refers? to|we (define|term)/i,
+  ],
+  [
+    "circle-check",
+    T("結論與應用"),
+    /we conclude|in conclusion|implications? (of|for)|in summary/i,
+  ],
 ];
+// The numbers above are stored with the papers. This is the order to read in.
+const fieldOrder = [7, 0, 8, 1, 4, 5, 2, 10, 3, 6, 9];
 function extract(re, paper = doc) {
   for (let i = 0; i < paper.parts.length; i++) {
     let s = Evidence.bodyRanges(paper, i)
@@ -1329,7 +1404,7 @@ function extract(re, paper = doc) {
       .find((t) => t.length > 22 && re.test(t));
     if (s) return [s.slice(0, 420) + (s.length > 420 ? "…" : ""), i];
   }
-  return ["未找到明確敘述，請核對原文。", -1];
+  return [T("未找到明確敘述，請核對原文。"), -1];
 }
 function relation() {
   let terms = topic.toLowerCase().match(/[a-z]{3,}|[\u4e00-\u9fff]{2,}/g) || [],
@@ -1337,16 +1412,18 @@ function relation() {
   return (
     '<div class=project><div class="row spread"><b>' +
     I("link-2") +
-    " Research focus</b>" +
-    B("pencil", "", "profileSettings('topic')", "", "Edit") +
+    " " +
+    T("研究方向") +
+    "</b>" +
+    B("pencil", "", "profileSettings('topic')", "", T("編輯")) +
     '</div><div style="margin:7px 0">' +
-    (topic ? E(topic) : "設定研究方向後，就能找出論文裡相關的段落。") +
+    (topic ? E(topic) : T("設定研究方向後，就能找出論文裡相關的段落。")) +
     "</div>" +
     (topic ? aiConnection() : "") +
     (!topic
       ? ""
       : hits.length
-        ? "相關關鍵字" +
+        ? T("相關關鍵字") +
           hits
             .map((t) =>
               B(
@@ -1356,7 +1433,7 @@ function relation() {
               ),
             )
             .join("")
-        : "尚無相符關鍵字，試試英文同義詞。") +
+        : T("尚無相符關鍵字，試試英文同義詞。")) +
     "</div>"
   );
 }
@@ -1366,7 +1443,7 @@ function side(n = tab) {
   if (tab === 1) Notebook.capture();
   tab = n;
   $("#tabs").innerHTML =
-    ["Research", "Notes", "Ask"]
+    [T("研究卡"), T("筆記"), T("提問")]
       .map((t, i) =>
         B(
           ["sparkles", "notebook-pen", "messages-square"][i],
@@ -1375,16 +1452,20 @@ function side(n = tab) {
           i === n ? "on" : "",
         ),
       )
-      .join("") + B("x", "", "toggle(&quot;right&quot;)", "mobile", "Close");
+      .join("") + B("x", "", "toggle(&quot;right&quot;)", "mobile", T("關閉"));
   $("#side").innerHTML =
     n === 0
       ? aiResearch()
       : n === 1
-        ? '<div class="row spread"><h3>Notes & highlights</h3>' +
-          B("download", "", "exportNotes()", "", "Export") +
+        ? '<div class="row spread"><h3>' +
+          T("筆記和畫線") +
+          "</h3>" +
+          B("download", "", "exportNotes()", "", T("匯出筆記")) +
           '</div><div class="reader-description"></div>' +
           Notebook.html() +
-          "<hr><small>點選引文可回到標記位置。點內文的畫線能換色或移除。</small>" +
+          "<hr><small>" +
+          T("點選引文可回到標記位置。點內文的畫線能換色或移除。") +
+          "</small>" +
           doc.marks
             .map(
               (a, i) =>
@@ -1399,18 +1480,28 @@ function side(n = tab) {
                 "</mark></button>" +
                 '<div class="row entry-actions">' +
                 notePosition(1, i) +
-                B("trash-2", "", "removeItem(1," + i + ")", "", "刪除畫線") +
+                B("trash-2", "", "removeItem(1," + i + ")", "", T("刪除畫線")) +
                 "</div></div>",
             )
             .join("")
         : aiShowAsk
           ? aiChat()
-          : "<h3>Ask this paper</h3>" +
+          : "<h3>" +
+            T("問這篇論文") +
+            "</h3>" +
             aiModeSwitch() +
-            '<small>本機搜尋相關段落與研究重點，不會上傳全文。</small><textarea id=query placeholder="輸入問題或原文關鍵字…"></textarea>' +
-            B("search", "查找依據", "ask()", "green") +
+            "<small>" +
+            T("本機搜尋相關段落與研究重點，不會上傳全文。") +
+            '</small><textarea id=query placeholder="' +
+            T("輸入問題或原文關鍵字…") +
+            '"></textarea>' +
+            B("search", T("查找依據"), "ask()", "green") +
             "<div id=answers></div><hr>" +
-            ["研究方法是什麼？", "有哪些研究限制？", "研究結果是什麼？"]
+            [
+              T("研究方法是什麼？"),
+              T("有哪些研究限制？"),
+              T("研究結果是什麼？"),
+            ]
               .map((t) =>
                 B("messages-square", t, "ask(this.textContent.trim())"),
               )
@@ -1423,28 +1514,42 @@ function side(n = tab) {
 }
 function updateProfileTitle() {
   const name = readPreference("margin.profileName");
-  $(".profile-btn").title = name ? name + " · Profile 設定" : "Profile 設定";
+  $(".profile-btn").title = name ? T("{0} · 個人設定", name) : T("個人設定");
 }
 function profileSettings(section = "profile") {
   const focusOnly = section === "topic";
   const form = Shelf.form(
-    focusOnly ? "研究方向" : "Profile 設定",
+    focusOnly ? T("研究方向") : T("個人設定"),
     (focusOnly
       ? ""
-      : '<label class="shelf-field">顯示名稱<input name="profileName" maxlength="40" placeholder="輸入暱稱" value="' +
+      : '<label class="shelf-field">' +
+        T("顯示名稱") +
+        '<input name="profileName" maxlength="40" placeholder="' +
+        T("輸入暱稱") +
+        '" value="' +
         E(readPreference("margin.profileName")) +
-        '"></label>' +
+        '"></label><label class="translation-language">' +
+        T("網站語言") +
+        '<select name="language"><option value="zh" lang="zh-Hant">中文</option><option value="en" lang="en"' +
+        (english ? " selected" : "") +
+        ">English</option></select></label>" +
         translationLanguageField(false)) +
-      '<label class="describe-label">研究方向<textarea name="topic" aria-describedby="topicHelp" placeholder="輸入研究方向或英文關鍵字">' +
+      '<label class="describe-label">' +
+      T("研究方向") +
+      '<textarea name="topic" aria-describedby="topicHelp" placeholder="' +
+      T("輸入研究方向或英文關鍵字") +
+      '">' +
       E(topic) +
-      '</textarea></label><small class="describe-help" id="topicHelp">啟用 AI 後，可分析論文與研究方向的關聯。</small>',
-    "儲存",
+      '</textarea></label><small class="describe-help" id="topicHelp">' +
+      T("啟用 AI 後，可分析論文與研究方向的關聯。") +
+      "</small>",
+    T("儲存"),
     ({ elements }) => {
       if (!focusOnly) {
         const name = elements.profileName.value.trim();
         savePreference("margin.profileName", name);
         if (readPreference("margin.profileName") !== name)
-          throw Error("無法儲存顯示名稱，請檢查瀏覽器的儲存空間與權限。");
+          throw Error(T("無法儲存顯示名稱，請檢查瀏覽器的儲存空間與權限。"));
         updateProfileTitle();
       }
       const nextTopic = elements.topic.value.trim();
@@ -1452,17 +1557,20 @@ function profileSettings(section = "profile") {
       if (changed) {
         savePreference("topic", nextTopic);
         if (readPreference("topic") !== nextTopic)
-          throw Error("無法儲存研究方向，請檢查瀏覽器的儲存空間與權限。");
+          throw Error(T("無法儲存研究方向，請檢查瀏覽器的儲存空間與權限。"));
         topic = nextTopic;
       }
-      if (!focusOnly) setTranslationLanguage(elements.translationLanguage.value);
+      if (!focusOnly)
+        setTranslationLanguage(elements.translationLanguage.value);
       d.close();
+      if (!focusOnly && (elements.language.value === "en") !== english)
+        return T.use(elements.language.value);
       if (!Shelf.isHome() && (focusOnly || changed)) {
         side();
         if (hidden("right")) toggle("right");
         if (tab !== 1) $("#side").scrollTop = $("#side").scrollHeight;
       }
-      toast(focusOnly ? "已儲存研究方向。" : "已儲存 Profile 設定。");
+      toast(focusOnly ? T("已儲存研究方向。") : T("已儲存個人設定。"));
     },
   );
   (form.elements.profileName || form.elements.topic).focus();
@@ -1470,15 +1578,19 @@ function profileSettings(section = "profile") {
 const glossary = [
   [
     /default.mode|預設模式|dmn/i,
-    "預設模式網路（DMN）常與回憶、思考自己等內在活動有關。活動增加本身不能證明一個人在放空。",
+    T(
+      "預設模式網路（DMN）常與回憶、思考自己等內在活動有關。活動增加本身不能證明一個人在放空。",
+    ),
   ],
   [
     /dorsal attention|背側注意/i,
-    "背側注意力網路（DAN）幫助你根據目標選擇要注意的事物，例如追蹤影片中的角色。",
+    T(
+      "背側注意力網路（DAN）幫助你根據目標選擇要注意的事物，例如追蹤影片中的角色。",
+    ),
   ],
-  [/fmri|磁振/i, "功能性磁振造影透過血氧變化間接推估腦部活動。"],
-  [/anova/i, "變異數分析用組間與組內變異來檢驗多組平均數是否有差異。"],
-  [/within.subject/i, "受試者內設計讓同一位受試者經歷各種實驗條件。"],
+  [/fmri|磁振/i, T("功能性磁振造影透過血氧變化間接推估腦部活動。")],
+  [/anova/i, T("變異數分析用組間與組內變異來檢驗多組平均數是否有差異。")],
+  [/within.subject/i, T("受試者內設計讓同一位受試者經歷各種實驗條件。")],
 ];
 function ask(q = $("#query").value.trim()) {
   if (!q) return;
@@ -1493,7 +1605,9 @@ function ask(q = $("#query").value.trim()) {
       /未來|future/i,
     ].findIndex((r) => r.test(q)),
     g = glossary.find((a) => a[0].test(q)),
-    out = g ? "<div class=card>術語解釋<br>" + g[1] + "</div>" : "";
+    out = g
+      ? "<div class=card>" + T("術語解釋") + "<br>" + g[1] + "</div>"
+      : "";
   if (k >= 0) {
     let f = fields[k],
       [t, i] = extract(f[2]);
@@ -1516,7 +1630,8 @@ function ask(q = $("#query").value.trim()) {
         out += hit(i, t);
         seen.add(i);
       }
-  $("#answers").innerHTML = out || "找不到對應內容，請試試論文中的英文關鍵字。";
+  $("#answers").innerHTML =
+    out || T("找不到對應內容，請試試論文中的英文關鍵字。");
 }
 let picked = [],
   annotationTarget = null,
@@ -1534,7 +1649,9 @@ function clearSelection() {
 }
 function palette(shade, editorIndex) {
   return (
-    '<div class="swatches" role="group" aria-label="畫線顏色">' +
+    '<div class="swatches" role="group" aria-label="' +
+    T("畫線顏色") +
+    '">' +
     shadeList
       .map((c, n) => {
         const label = Annotations.colors[c];
@@ -1544,8 +1661,8 @@ function palette(shade, editorIndex) {
           '" title="' +
           label +
           '" aria-label="' +
-          label +
-          '畫線" aria-pressed="' +
+          T("{0}畫線", label) +
+          '" aria-pressed="' +
           (shade === c) +
           '" onclick="' +
           (editorIndex === undefined
@@ -1585,7 +1702,7 @@ function formatButton(kind, name, letter, ranges) {
 function formatPicked(button) {
   const kind = button.dataset.format;
   if (!Annotations.toggleFormat(doc, picked, kind))
-    return toast("文字已變動，請重新選取。");
+    return toast(T("文字已變動，請重新選取。"));
   // Keep the same ranges and the menu so B, U and colour can be combined.
   clearTimeout(selectionTimer);
   getSelection()?.removeAllRanges();
@@ -1619,34 +1736,34 @@ function showPicker(ranges, rect, target = null) {
   const remove = active
     ? B(
         "trash-2",
-        "刪除",
+        T("刪除"),
         "eraseInk()",
         "erase-ink",
-        note ? "刪除畫線，保留筆記" : "刪除畫線",
+        note ? T("刪除畫線，保留筆記") : T("刪除畫線"),
       )
     : "";
   pop.innerHTML =
     preview +
     '<div class="row ink-row">' +
     '<div class="format-tools">' +
-    formatButton("bold", "粗體", "B", ranges) +
-    formatButton("underline", "底線", "U", ranges) +
+    formatButton("bold", T("粗體"), "B", ranges) +
+    formatButton("underline", T("底線"), "U", ranges) +
     "</div>" +
-    B("highlighter", "", "highlight()", "quick-ink", "使用目前顏色畫線") +
+    B("highlighter", "", "highlight()", "quick-ink", T("使用目前顏色畫線")) +
     palette(chosenShade()) +
     '</div><div class="row ink-tools">' +
     B(
       "pencil",
-      note ? "編輯筆記" : "筆記",
+      note ? T("編輯筆記") : T("寫筆記"),
       "Notebook.edit(" + doc.notes.indexOf(note) + ")",
     ) +
-    B("sparkles", "解釋", "aiExplain()") +
+    B("sparkles", T("解釋"), "aiExplain()") +
     B(
       "languages",
-      "翻譯",
+      T("翻譯"),
       "translateSelection()",
       "",
-      "翻成" + Translation.languages[translationLanguage],
+      T("翻成{0}", Translation.languages[translationLanguage]),
     ) +
     remove +
     "</div>";
@@ -1752,7 +1869,7 @@ function inkChanged() {
 function highlight(n) {
   const c = shadeList[n] || chosenShade();
   if (!Annotations.apply(doc, picked, c))
-    return toast("文字已變動，請重新選取。");
+    return toast(T("文字已變動，請重新選取。"));
   rememberShade(c);
   inkChanged();
 }
@@ -1760,7 +1877,7 @@ function eraseInk() {
   const hadNote = doc.notes.some((n) => Annotations.same(n.ranges, picked));
   Annotations.erase(doc, picked);
   inkChanged();
-  toast(hadNote ? "已刪除畫線，筆記保留在 Notes。" : "已刪除畫線");
+  toast(hadNote ? T("已刪除畫線，筆記還留著。") : T("已刪除畫線"));
 }
 function reveal(i) {
   if (hidden("right")) toggle("right");
@@ -1779,7 +1896,7 @@ function notePosition(m, i) {
   if (!linked && (m || entry.quote))
     return B(
       "text-select",
-      "選擇位置",
+      T("選擇位置"),
       "pickPosition(" + m + "," + i + ")",
       "ref",
     );
@@ -1787,10 +1904,10 @@ function notePosition(m, i) {
   const r = entry.ranges.find((r) => Annotations.valid(doc, r));
   return B(
     "book-open",
-    "p. " + (r.i + 1) + (r.layer === 2 ? " · 譯文" : ""),
+    T("第 {0} 頁", r.i + 1) + (r.layer === 2 ? " " + T("· 譯文") : ""),
     "showEntry(" + m + "," + i + ")",
     "ref",
-    "查看標記位置",
+    T("查看標記位置"),
   );
 }
 function revealTranslationMark(r) {
@@ -1804,12 +1921,14 @@ function revealTranslationMark(r) {
   if (!item || language === translationLanguage) return;
   // A note can point into another language. Show that text just for this
   // visit without changing the reader's preferred target for future requests.
-  const panel = document.getElementById("translation-" + (item.owner || r.block));
+  const panel = document.getElementById(
+    "translation-" + (item.owner || r.block),
+  );
   panel?.insertAdjacentHTML(
     "beforeend",
     '<details class="prior-translation" open><summary>' +
-      Translation.languages[language] +
-      "譯文中的標記</summary>" +
+      T("{0}譯文中的標記", Translation.languages[language]) +
+      "</summary>" +
       translatedText(r.i, item.text, r.block) +
       "</details>",
   );
@@ -1888,11 +2007,11 @@ function pickPosition(m, i) {
     m ? entry.t : entry.quote,
   );
   modal(
-    "選擇標記位置",
+    T("選擇標記位置"),
     matches.length
-      ? "<small>第 " +
-          (entry.i + 1) +
-          " 頁 · 請選擇你要標記的那一處。</small>" +
+      ? "<small>" +
+          T("第 {0} 頁 · 請選擇你要標記的那一處。", entry.i + 1) +
+          "</small>" +
           matches
             .map((r, k) => {
               const text = Annotations.textOf(doc, r);
@@ -1904,7 +2023,7 @@ function pickPosition(m, i) {
                 "," +
                 k +
                 ')"><small>' +
-                (r.layer === 1 ? "原文" : "譯文") +
+                (r.layer === 1 ? T("原文") : T("譯文")) +
                 " · " +
                 (k + 1) +
                 "</small><span>" +
@@ -1919,7 +2038,7 @@ function pickPosition(m, i) {
               );
             })
             .join("")
-      : "目前找不到相同的文字，筆記和引文仍保留在 Notes。",
+      : T("目前找不到相同的文字，筆記和引文都還留著。"),
   );
 }
 function placeEntry(m, i, k) {
@@ -1934,14 +2053,27 @@ function placeEntry(m, i, k) {
 }
 
 function cite() {
+  const before = doc.cite;
   modal(
-    "Citation · APA 7",
-    "<small>" +
-      "請依原文補上作者、年份、期刊與 DOI。" +
+    T("引用 · APA 第 7 版"),
+    '<small id="citeHelp">' +
+      T("請依原文補上作者、年份、期刊與 DOI。") +
       '</small><textarea id=citation style="height:165px">' +
-      E(doc.cite) +
+      E(before) +
       "</textarea>" +
-      B("copy", "Save & copy", "copyCite()", "green"),
+      B("copy", T("儲存並複製"), "copyCite()", "green"),
+  );
+  // What the databases know is better than a form to fill in.
+  Study.citation(doc).then(
+    (text) => {
+      const box = $("#citation");
+      if (!text || box?.value !== before) return;
+      box.value = text;
+      $("#citeHelp").textContent = T(
+        "已從論文資料庫填入。請核對作者、年份、期刊與 DOI。",
+      );
+    },
+    () => {},
   );
 }
 async function copyCite() {
@@ -1950,85 +2082,98 @@ async function copyCite() {
   try {
     await navigator.clipboard.writeText(doc.cite);
     d.close();
-    toast("已複製");
+    toast(T("已複製"));
   } catch {
     $("#citation").select();
   }
 }
 function exportNotes() {
-  const work = localTask("export", "整理筆記與畫線");
+  const work = localTask("export", T("整理筆記與畫線"));
   let text = [
       "# " + doc.title,
       doc.cite,
-      ...(topic ? ["Research focus: " + topic] : []),
+      ...(topic ? [T("研究方向：{0}", topic)] : []),
       ...(Shelf.description(doc.id)
-        ? ["## 內容註記", Shelf.description(doc.id)]
+        ? [T("## 內容註記"), Shelf.description(doc.id)]
         : []),
-      ...fields.map(
-        (f, k) =>
+      ...(Study.briefOf(doc.id)
+        ? [T("## 一句話摘要"), Study.briefOf(doc.id)]
+        : []),
+      ...fieldOrder.map(
+        (k) =>
           "## " +
-          f[1] +
+          fields[k][1] +
           "\n" +
           (doc.insights?.fields?.[k]?.generated ? "[AI] " : "") +
           aiSummary(doc, k)[0] +
           "\n" +
           (doc.insights?.fields?.[k]?.refs || [])
-            .map((c) => doc.parts[c.i][0] + ": " + c.t)
+            .map((c) => pageName(c.i) + ": " + c.t)
             .join("\n"),
       ),
-      "## AI Q&A",
+      ...(doc.insights?.quotes?.length
+        ? [
+            T("## 可以引用的句子"),
+            ...doc.insights.quotes.map(
+              (q) => "> " + q.t + "\n> " + pageName(q.i),
+            ),
+          ]
+        : []),
+      T("## AI 問答"),
       ...(doc.insights?.chat || []).map(
         (h) =>
           h.q +
           "\n" +
           h.a +
           "\n" +
-          h.refs.map((c) => doc.parts[c.i][0] + ": " + c.t).join("\n"),
+          h.refs.map((c) => pageName(c.i) + ": " + c.t).join("\n"),
       ),
-      "## Notes",
+      T("## 筆記和畫線"),
       ...[...doc.notes, ...doc.marks].map(
         (a) =>
           "[" +
-          doc.parts[a.i][0] +
+          pageName(a.i) +
           "] " +
           (a.quote ? "> " + a.quote + "\n" : "") +
           a.t,
       ),
     ].join("\n\n"),
     a = document.createElement("a");
-  work.step("建立筆記檔案", 0.75);
+  work.step(T("建立筆記檔案"), 0.75);
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   a.download = "MyPaperNotes.md";
   a.click();
-  work.done("筆記檔案已建立");
+  work.done(T("筆記檔案已建立"));
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 function library() {
   return Shelf.home();
 }
 let loads = 0;
+// "at" is a page, or something to do as soon as the paper is open.
 function loadDoc(id, at = null) {
   if (!db || !id) return Shelf.home();
   const turn = ++loads;
-  const work = localTask("load", "開啟論文", d.open ? d : $("#paperTasks"));
+  const work = localTask("load", T("開啟論文"), d.open ? d : $("#paperTasks"));
   const r = store().get(id);
   r.onerror = () => {
     work.stop();
-    toast("無法讀取論文");
+    toast(T("無法讀取論文"));
   };
   r.onsuccess = async () => {
     if (!r.result) {
       work.stop();
-      toast("找不到這篇論文，可能已經刪除。");
+      toast(T("找不到這篇論文，可能已經刪除。"));
       return Shelf.refresh();
     }
     // Without its PDF, a paper still has its text and notes.
     const paper = await MarginBackup.load(r.result).catch(() => r.result);
     // The reader may have opened another paper or gone home in the meantime.
     if (turn !== loads) return work.stop();
-    work.done("論文已開啟");
-    openDoc(paper);
-    if (at !== null) jump(at);
+    work.done(T("論文已開啟"));
+    openDoc(Study.named(paper));
+    if (typeof at === "function") at();
+    else if (at !== null) jump(at);
   };
 }
 async function parse(file) {
@@ -2048,15 +2193,15 @@ upload.onchange = () => {
 
 // "source" is what the databases know about a paper that was found through them.
 async function importPapers(files, folderId = 0, source = null) {
-  if (!db) return toast("請先允許網站儲存資料，再匯入 PDF。");
+  if (!db) return toast(T("請先允許網站儲存資料，再匯入 PDF。"));
   files = files.filter(
     (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name),
   );
-  if (!files.length) return toast("請選擇 PDF 檔案。");
+  if (!files.length) return toast(T("請選擇 PDF 檔案。"));
   const count = files.length;
-  modal("匯入 PDF", '<div id="status"></div>');
+  modal(T("匯入 PDF"), '<div id="status"></div>');
   const host = $("#status"),
-    work = localTask("import", "正在開啟 PDF", host);
+    work = localTask("import", T("正在開啟 PDF"), host);
   const cancelled = () => !d.open || !host.isConnected;
   const failures = [];
   let imported = 0,
@@ -2071,17 +2216,17 @@ async function importPapers(files, folderId = 0, source = null) {
     let p,
       writing = false;
     try {
-      step("開啟 PDF", 0);
+      step(T("開啟 PDF"), 0);
       p = await parse(file);
       if (cancelled()) break;
-      step("讀取論文資料", 0.06);
+      step(T("讀取論文資料"), 0.06);
       const m = (await p.getMetadata()).info || {},
         { parts, sections, layouts } = await PaperOutline.read(p, null, (i) => {
           if (cancelled()) throw new DOMException("Cancelled", "AbortError");
           step(
             i === p.numPages
-              ? "整理章節與段落"
-              : "讀取文字層 · " + (i + 1) + " / " + p.numPages,
+              ? T("整理章節與段落")
+              : T("讀取文字層 · {0} / {1}", i + 1, p.numPages),
             0.1 + (0.8 * i) / p.numPages,
           );
         });
@@ -2114,7 +2259,7 @@ async function importPapers(files, folderId = 0, source = null) {
         saved: [],
         pos: 0,
       };
-      step("儲存論文", 0.95);
+      step(T("儲存論文"), 0.95);
       writing = true;
       const result = await Catalog.write(db, paper, {
         insert: true,
@@ -2129,7 +2274,9 @@ async function importPapers(files, folderId = 0, source = null) {
         openDoc(paper);
         pdf = p;
         p = null;
-        work.done(unfiled ? "資料夾已移除，PDF 已存入未分類" : "PDF 匯入完成");
+        work.done(
+          unfiled ? T("資料夾已移除，PDF 已存入未分類") : T("PDF 匯入完成"),
+        );
         if (!parts[0][1] && !aiJob) showPDF();
         if (
           !aiEnabled &&
@@ -2145,8 +2292,8 @@ async function importPapers(files, folderId = 0, source = null) {
         file.name +
           " · " +
           (writing
-            ? "儲存失敗，請檢查瀏覽器空間。"
-            : "無法讀取，請確認是未加密的 PDF。"),
+            ? T("儲存失敗，請檢查瀏覽器空間。")
+            : T("無法讀取，請確認是未加密的 PDF。")),
       );
     } finally {
       if (p) p.destroy().catch(() => {});
@@ -2160,23 +2307,23 @@ async function importPapers(files, folderId = 0, source = null) {
   if (cancelled()) return work.stop();
   if (imported)
     work.done(
-      "已匯入 " + imported + " 篇論文" + (unfiled ? "，資料夾已移除" : ""),
+      T("已匯入 {0} 篇論文", imported) + (unfiled ? T("，資料夾已移除") : ""),
     );
   else work.stop();
   d.close();
   if (failures.length)
     modal(
-      "有 " + failures.length + " 個檔案無法匯入",
+      T("有 {0} 個檔案無法匯入", failures.length),
       failures.map(E).join("<br>"),
     );
 }
 async function renderPDF(canvas, i) {
-  const work = localTask("render", "載入 PDF");
+  const work = localTask("render", T("載入 PDF"));
   try {
     const reader = pdf || (await parse(doc.file));
     if (!canvas.isConnected) return work.stop();
     pdf = reader;
-    work.step("載入第 " + (i + 1) + " 頁", 0.28);
+    work.step(T("載入第 {0} 頁", i + 1), 0.28);
     let p = await reader.getPage(i + 1),
       v = p.getViewport({ scale: (2 * size) / 100 });
     canvas.width = v.width;
@@ -2194,15 +2341,15 @@ async function renderPDF(canvas, i) {
       rawPosition = null;
       outline();
     }
-    work.step("繪製第 " + (i + 1) + " 頁", 0.56);
+    work.step(T("繪製第 {0} 頁", i + 1), 0.56);
     await p.render({ canvasContext: canvas.getContext("2d"), viewport: v })
       .promise;
     if (!canvas.isConnected) return work.stop();
-    work.done("第 " + (i + 1) + " 頁已載入");
+    work.done(T("第 {0} 頁已載入", i + 1));
   } catch {
     work.stop();
     if (!canvas.isConnected) return;
-    toast("無法顯示此頁");
+    toast(T("無法顯示此頁"));
   }
 }
 function translateSelection() {
@@ -2220,49 +2367,3 @@ window.onresize = () => {
   if (previous > 840 && mobile()) document.body.classList.add("hideright");
   tools();
 };
-
-let libraryDocs = [];
-function compare() {
-  modal(
-    "Compare papers",
-    '<small>優先比較 AI 已整理的內容，其餘欄位顯示原文關鍵句。請核對出處。</small><div style="overflow:auto;margin:15px 0"><table><tr><th>Research Card</th>' +
-      libraryDocs.map((o) => "<th>" + E(o.title) + "</th>").join("") +
-      "</tr>" +
-      fields
-        .map(
-          (f, k) =>
-            "<tr><td>" +
-            f[1] +
-            "</td>" +
-            libraryDocs
-              .map((o) => {
-                let [t, i] = aiSummary(o, k);
-                return (
-                  "<td>" +
-                  (o.insights?.fields?.[k]?.generated
-                    ? "<span class=ai-tag>AI</span>"
-                    : "") +
-                  E(t) +
-                  (i >= 0
-                    ? B(
-                        "book-open",
-                        E(o.parts[i][0]),
-                        "fromTable(" + o.id + "," + i + ")",
-                        "ref",
-                      )
-                    : "") +
-                  "</td>"
-                );
-              })
-              .join("") +
-            "</tr>",
-        )
-        .join("") +
-      "</table></div>" +
-      B("library", "Library", "library()"),
-  );
-  d.className = "compare";
-}
-function fromTable(id, i) {
-  loadDoc(id, i);
-}

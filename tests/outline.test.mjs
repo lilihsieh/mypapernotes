@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./language.mjs";
 const P = Function(
   readFileSync("public/outline.js", "utf8") + "\nreturn PaperOutline",
 )();

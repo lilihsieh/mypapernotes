@@ -5,48 +5,64 @@
 const Gemini = (() => {
   const id = "margin.gemini.session.1";
   const direct = location.hostname !== "127.0.0.1";
+  // Answers come in the language of the site.
+  const language = english ? "en" : "zh";
   const errors = {
-    LOGIN: "請重新開啟網站，再連接 Gemini。",
-    INPUT: "請檢查輸入的文字或縮短選取範圍。",
-    ORIGIN: "請直接從原始網址開啟網站，再試一次。",
-    FREE: "請先確認專案是 Free tier，且沒有綁定帳單。",
-    KEY_FORMAT:
+    LOGIN: T("請重新開啟網站，再連接 Gemini。"),
+    INPUT: T("請檢查輸入的文字或縮短選取範圍。"),
+    ORIGIN: T("請直接從原始網址開啟網站，再試一次。"),
+    FREE: T("請先確認專案是 Free tier，且沒有綁定帳單。"),
+    KEY_FORMAT: T(
       "請從 Google AI Studio 複製完整的 API Key，確認沒有省略號或星號。",
-    KEY: "Google 判定這把金鑰無效。請從 AI Studio 的 API Keys 複製有效的完整金鑰。",
-    ACTIVATING: "Google 尚未接受金鑰。剛建立的金鑰請等約 1 分鐘再試。",
-    VERIFY:
+    ),
+    KEY: T(
+      "Google 判定這把金鑰無效。請從 AI Studio 的 API Keys 複製有效的完整金鑰。",
+    ),
+    ACTIVATING: T("Google 尚未接受金鑰。剛建立的金鑰請等約 1 分鐘再試。"),
+    VERIFY: T(
       "請到 AI Studio 的 Projects，選取金鑰所屬的專案，點 Verify project 完成驗證後再試。",
-    FREE_UNAVAILABLE:
+    ),
+    FREE_UNAVAILABLE: T(
       "Google 未開放此專案使用免費額度。請查看 Projects 的方案狀態，先不要開通付費。",
+    ),
     RESTRICTIONS: direct
-      ? "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許從這個網站呼叫 Gemini API。"
-      : "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許由伺服器呼叫 Gemini API。",
-    API_DISABLED:
+      ? T(
+          "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許從這個網站呼叫 Gemini API。",
+        )
+      : T(
+          "金鑰的使用限制擋住了請求。請在 AI Studio 確認此金鑰允許由伺服器呼叫 Gemini API。",
+        ),
+    API_DISABLED: T(
       "此專案尚未啟用 Gemini API。請至 AI Studio 檢查專案與 API 權限。",
-    BILLING:
+    ),
+    BILLING: T(
       "Google 要求處理帳單設定。為了維持免費使用，請停止設定並檢查專案方案。",
-    LOCATION: "Google 回報此連線所在區域不支援 Gemini API。",
-    DENIED:
+    ),
+    LOCATION: T("Google 回報此連線所在區域不支援 Gemini API。"),
+    DENIED: T(
       "Google 拒絕存取。請在 AI Studio 的 Projects 檢查專案狀態與使用權限。",
-    MODEL: "目前無法使用 Gemini 3.5 Flash-Lite，已停止請求。",
-    EXPIRED: "連線已失效，請重新連接 Gemini。",
-    BAD_REQUEST:
+    ),
+    MODEL: T("目前無法使用 Gemini 3.5 Flash-Lite，已停止請求。"),
+    EXPIRED: T("連線已失效，請重新連接 Gemini。"),
+    BAD_REQUEST: T(
       "Gemini 未接受這次請求。請確認專案可用免費方案，或縮短選取的內容。",
-    QUOTA:
+    ),
+    QUOTA: T(
       "已達 Gemini 用量或速度限制。已暫停自動分析，不會切換付費方案。請查詢 Google AI Studio 的使用量，稍後再手動重試。",
-    BLOCKED: "Gemini 沒有提供這次的回答，請核對原文。",
-    FORMAT: "Gemini 未提供可核對的答案，原有資料已保留。",
-    TRUNCATED: "回答未完整產生，請縮短段落或分開提問。",
-    BROWSER: "瀏覽器無法連上網站。請檢查網路，再用新分頁開啟。",
-    NETWORK: "網站未能連上 Google。請稍後重試，不必更換金鑰。",
-    TIMEOUT: "Google 回應逾時，請稍後重試。",
-    REDIRECT: "Google 的回應要求轉址。網站已停止請求，沒有轉送金鑰。",
-    BUSY: "Gemini 服務目前忙碌，請稍後重試。原本的連線仍有效。",
-    GOOGLE_SERVER: "Google 服務發生錯誤，請稍後再試。無須重新連接。",
-    GOOGLE: "Google 未接受這次請求，請稍後再試。",
-    RESPONSE: "Google 傳回的格式無法讀取，請稍後重試。",
-    SESSION: "網站未能建立加密連線。請重新整理後再試。",
-    UPSTREAM: "網站未收到預期的回應。請重新整理後再連接。",
+    ),
+    BLOCKED: T("Gemini 沒有提供這次的回答，請核對原文。"),
+    FORMAT: T("Gemini 未提供可核對的答案，原有資料已保留。"),
+    TRUNCATED: T("回答未完整產生，請縮短段落或分開提問。"),
+    BROWSER: T("瀏覽器無法連上網站。請檢查網路，再用新分頁開啟。"),
+    NETWORK: T("網站未能連上 Google。請稍後重試，不必更換金鑰。"),
+    TIMEOUT: T("Google 回應逾時，請稍後重試。"),
+    REDIRECT: T("Google 的回應要求轉址。網站已停止請求，沒有轉送金鑰。"),
+    BUSY: T("Gemini 服務目前忙碌，請稍後重試。原本的連線仍有效。"),
+    GOOGLE_SERVER: T("Google 服務發生錯誤，請稍後再試。無須重新連接。"),
+    GOOGLE: T("Google 未接受這次請求，請稍後再試。"),
+    RESPONSE: T("Google 傳回的格式無法讀取，請稍後重試。"),
+    SESSION: T("網站未能建立加密連線。請重新整理後再試。"),
+    UPSTREAM: T("網站未收到預期的回應。請重新整理後再連接。"),
   };
   let auth = null,
     paused = false;
@@ -226,13 +242,14 @@ const Gemini = (() => {
     const byField = keys.map((field) =>
       Evidence.pick(paper, { field, count: 7 }),
     );
+    // The abstract says the most, so there is always room for the beginning.
     let parts = [];
-    for (let n = 0; n < 7; n++)
-      for (let list of byField) if (list[n]) parts.push(list[n]);
     for (let i = 0; i < Math.min(paper.parts.length, 2); i++) {
       for (const range of Evidence.bodyRanges(paper, i, 900))
         parts.push({ i, ...range });
     }
+    for (let n = 0; n < 7; n++)
+      for (let list of byField) if (list[n]) parts.push(list[n]);
     return unique(parts);
   }
   function unique(parts) {
@@ -244,7 +261,7 @@ const Gemini = (() => {
       kept.push(p);
       length += p.t.length;
     }
-    if (!kept.length) throw Error("未取得可讀文字，請先辨識掃描頁。");
+    if (!kept.length) throw Error(T("未取得可讀文字，請先辨識掃描頁。"));
     return kept;
   }
   function answer(row, refs) {
@@ -277,9 +294,12 @@ const Gemini = (() => {
     const refs = examples(paper, keys);
     const data = {
       action: "card",
+      language,
       fields: keys,
       excerpts: refs.map((r) => r.t),
     };
+    // More than one field at a time is a card for the whole paper.
+    if (keys.length > 1) data.whole = true;
     if (progress && typeof ReadableStream !== "undefined") data.stream = true;
     let result,
       completed = 0;
@@ -308,7 +328,7 @@ const Gemini = (() => {
       result = await request(data, signal, tick);
     }
     signal.throwIfAborted();
-    return Object.fromEntries(
+    const card = Object.fromEntries(
       keys.map((k) => [
         k,
         answer(
@@ -317,11 +337,53 @@ const Gemini = (() => {
         ),
       ]),
     );
+    const quotes = (Array.isArray(result.quotes) ? result.quotes : [])
+      .map(({ id, at, text }) => {
+        const from = refs[id];
+        return (
+          from?.t.slice(at, at + text.length) === text && {
+            i: from.i,
+            s: from.s + at,
+            t: text,
+          }
+        );
+      })
+      .filter(Boolean);
+    return {
+      card,
+      quotes,
+      brief: typeof result.brief === "string" ? result.brief : "",
+    };
+  }
+  // The beginning of a paper is enough to say what it is about.
+  function opening(paper) {
+    const pages = paper.parts
+        .slice(0, 2)
+        .map((p) => (p[1] || "").replace(/\s+/g, " ").trim()),
+      text = pages.join(" "),
+      at = text.search(/\babstract\b|摘\s*要/i),
+      start = at > 500 ? at : 0,
+      title = start ? paper.title.slice(0, 300) + "\n" : "";
+    return (title + text.slice(start, start + 1800)).trim();
+  }
+  // One request for up to twelve papers. Answers with a line for each of them.
+  async function brief(papers, signal) {
+    const excerpts = papers.map(opening);
+    if (excerpts.some((t) => t.length < 40)) throw failure("INPUT");
+    const result = await request(
+      { action: "brief", language, excerpts },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!Array.isArray(result.briefs)) throw failure("FORMAT");
+    return papers.map((_, n) =>
+      typeof result.briefs[n] === "string" ? result.briefs[n] : "",
+    );
   }
   async function respond(kind, settings, parts, signal) {
     const refs = unique(parts);
     const result = await request(
-      { action: kind, ...settings, excerpts: refs.map((r) => r.t) },
+      { action: kind, language, ...settings, excerpts: refs.map((r) => r.t) },
       signal,
     );
     return answer(result, refs);
@@ -361,6 +423,8 @@ const Gemini = (() => {
     forget,
     respond,
     research,
+    opening,
+    brief,
     translate,
     retryDelay,
     paused: () => paused,
@@ -393,13 +457,13 @@ function aiActions() {
         ? ""
         : B(
             "sparkles",
-            "分析目前論文",
+            T("分析目前論文"),
             "d.close();analyzePaper(true)",
             "green",
           )) +
-      B("x", "中斷連線", "disableAI()", "outline")
+      B("x", T("中斷連線"), "disableAI()", "outline")
     );
-  return error + B("link-2", "驗證並連接 Gemini", "activateAI()", "green");
+  return error + B("link-2", T("驗證並連接 Gemini"), "activateAI()", "green");
 }
 function settingsAI(pending = null) {
   try {
@@ -409,48 +473,75 @@ function settingsAI(pending = null) {
   aiSetupError = "";
   if (!Gemini.active()) aiEnabled = false;
   const usage =
-    '<a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/rate-limit">查看額度 ' +
+    '<a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/rate-limit">' +
+    T("查看額度") +
+    " " +
     I("arrow-up-right") +
     "</a>";
   const toggle =
-    '<div class="ai-option"><div><b>自動整理研究卡</b><small>連接後，為目前及之後開啟的未分析論文傳送節錄。一次整理七個欄位，服務忙碌或逾時時最多重試一次。</small></div><input aria-label="自動整理研究卡" type=checkbox role=switch ' +
+    '<div class="ai-option"><div><b>' +
+    T("自動整理研究卡") +
+    "</b><small>" +
+    T(
+      "連接後，為目前及之後開啟的未分析論文傳送節錄。一次整理十一個欄位、一句話摘要和可以引用的句子，服務忙碌或逾時時最多重試一次。",
+    ) +
+    '</small></div><input aria-label="' +
+    T("自動整理研究卡") +
+    '" type=checkbox role=switch ' +
     (aiAuto ? "checked" : "") +
     ' onchange="aiAuto=this.checked;savePreference(&quot;margin.geminiAuto&quot;,aiAuto?&quot;on&quot;:&quot;off&quot;)"></div>';
   const intro =
     '<div class="ai-intro"><div class="row spread"><b>' +
     I("sparkles") +
     " Gemini 3.5 Flash-Lite</b><span class=tag>" +
-    (aiEnabled ? "已連接" : "Free tier") +
-    "</span></div>網站會將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
+    (aiEnabled ? T("已連接") : "Free tier") +
+    "</span></div>" +
+    T(
+      "網站會將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。",
+    ) +
+    "</div>";
   const form = aiEnabled
     ? '<div class="row spread gem-links"><small>' +
       (Gemini.remembered()
-        ? "已在這個瀏覽器記住金鑰"
-        : "本分頁連線至 " +
-          new Date(Gemini.expires()).toLocaleString("zh-TW", {
-            month: "numeric",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-          })) +
+        ? T("已在這個瀏覽器記住金鑰")
+        : T(
+            "本分頁連線至 {0}",
+            new Date(Gemini.expires()).toLocaleString(T.locale, {
+              month: "numeric",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          )) +
       "</small>" +
       usage +
       "</div>"
-    : '<div class="row spread gem-links"><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/apikey">取得 API Key ' +
+    : '<div class="row spread gem-links"><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/apikey">' +
+      T("取得 API Key") +
+      " " +
       I("arrow-up-right") +
-      '</a><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/projects">檢查專案 ' +
+      '</a><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/projects">' +
+      T("檢查專案") +
+      " " +
       I("arrow-up-right") +
       "</a>" +
       usage +
-      "</div>" +
-      '<label class="gem-input">Gemini API Key<input type=password maxlength="512" id="gemKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="貼上 Free tier 專案的金鑰"></label>' +
-      "<small>只使用未綁定帳單的免費專案。網站無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。</small>" +
-      '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。</span></label>' +
+      '</div><label class="gem-input">Gemini API Key<input type=password maxlength="512" id="gemKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="' +
+      T("貼上 Free tier 專案的金鑰") +
+      '"></label><small>' +
+      T(
+        "只使用未綁定帳單的免費專案。網站無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。",
+      ) +
+      '</small><label class="gem-check"><input id="freeCheck" type="checkbox"><span>' +
+      T("我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。") +
+      "</span></label>" +
       (Gemini.direct
-        ? '<label class="gem-check"><input id="rememberKey" type="checkbox" checked><span>在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。</span></label>'
+        ? '<label class="gem-check"><input id="rememberKey" type="checkbox" checked><span>' +
+          T("在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。") +
+          "</span></label>"
         : "");
   modal(
-    "Gemini 設定",
+    T("Gemini 設定"),
     intro +
       form +
       translationLanguageField() +
@@ -459,9 +550,14 @@ function settingsAI(pending = null) {
       (aiJob ? aiActivity() : aiActions()) +
       "</div><small class=gem-note>" +
       (Gemini.direct
-        ? "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。"
-        : "金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。") +
-      '請勿提交機密或個人資料。<a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer" target="_blank">Google 條款</a></small><div id="oldCache"></div>',
+        ? T(
+            "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。",
+          )
+        : T("金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。")) +
+      T("請勿提交機密或個人資料。") +
+      '<a href="https://ai.google.dev/gemini-api/terms" rel="noopener noreferrer" target="_blank">' +
+      T("Google 條款") +
+      '</a></small><div id="oldCache"></div>',
   );
   d.className = "gemini-settings";
   const input = $("#gemKey");
@@ -481,8 +577,8 @@ function settingsAI(pending = null) {
     };
 }
 async function oldModelCache(remove) {
-  if (remove && !confirm("只移除舊版 Qwen 模型？論文和筆記會保留。")) return;
-  const work = remove && localTask("cache", "清除舊版模型快取", d);
+  if (remove && !confirm(T("只移除舊版 Qwen 模型？論文和筆記會保留。"))) return;
+  const work = remove && localTask("cache", T("清除舊版模型快取"), d);
   const cache = "margin-qwen3-v1",
     filename =
       "margin-ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a.gguf";
@@ -495,28 +591,33 @@ async function oldModelCache(remove) {
   } catch (e) {
     if (remove && e.name !== "NotFoundError") {
       work.stop();
-      return toast("無法移除舊版快取，請檢查儲存權限。");
+      return toast(T("無法移除舊版快取，請檢查儲存權限。"));
     }
   }
   try {
     if (remove) {
-      work.step("清理瀏覽器快取", 0.65);
+      work.step(T("清理瀏覽器快取"), 0.65);
       await caches.delete(cache);
     } else found = found || !!(await (await caches.keys()).includes(cache));
   } catch {
     if (remove) {
       work.stop();
-      return toast("無法清理瀏覽器快取。");
+      return toast(T("無法清理瀏覽器快取。"));
     }
   }
   if ($("#oldCache"))
     $("#oldCache").innerHTML = found
-      ? B("trash-2", "移除舊版 Qwen 模型快取", "oldModelCache(true)", "muted")
+      ? B(
+          "trash-2",
+          T("移除舊版 Qwen 模型快取"),
+          "oldModelCache(true)",
+          "muted",
+        )
       : "";
-  if (remove) work.done("已移除舊版模型快取");
+  if (remove) work.done(T("已移除舊版模型快取"));
 }
 function disableAI() {
-  if (aiJob) return toast("請先停止目前的工作。");
+  if (aiJob) return toast(T("請先停止目前的工作。"));
   Gemini.forget();
   aiEnabled = false;
   aiPending = null;
@@ -528,7 +629,7 @@ function disableAI() {
     side();
     if (!mode && !raw) draw();
   }
-  toast("已中斷 Gemini 連線。");
+  toast(T("已中斷 Gemini 連線。"));
 }
 async function activateAI() {
   if (aiJob || !$("#gemKey")) return;
@@ -536,12 +637,12 @@ async function activateAI() {
     field = $("#gemKey");
   if (!field.value.trim()) {
     field.focus();
-    aiSetupError = "請填入 Google AI Studio 的 API Key。";
+    aiSetupError = T("請填入 Google AI Studio 的 API Key。");
     aiUpdate();
     return;
   }
   if (!$("#freeCheck").checked) {
-    aiSetupError = "請先確認免費專案和資料傳送選項。";
+    aiSetupError = T("請先確認免費專案和資料傳送選項。");
     aiUpdate();
     return;
   }
@@ -551,7 +652,7 @@ async function activateAI() {
   const ok = await aiRun(
     "setup",
     async (job) => {
-      aiProgress("驗證金鑰與模型權限…", 0.15, true);
+      aiProgress(T("驗證金鑰與模型權限…"), 0.15, true);
       await Gemini.connect(key, true, job.signal, remember);
       aiEnabled = true;
     },
@@ -568,7 +669,7 @@ async function activateAI() {
   if (doc && !Shelf.isHome() && !mode && !raw) draw();
   aiPending = null;
   if ($("#setupActions")) d.close();
-  toast("已連接 Gemini 3.5 Flash-Lite。");
+  toast(T("已連接 Gemini 3.5 Flash-Lite。"));
   if (typeof pending === "function") pending();
   else if (!Shelf.isHome()) autoPaper();
 }

@@ -108,11 +108,11 @@ const AutoBackup = (() => {
   }
   async function freeName(folder, day) {
     for (let n = 1; ; n++) {
-      const name =
-        "MyPaperNotes-自動備份-" +
-        day +
-        (n > 1 ? "-" + n : "") +
-        ".mypapernotes";
+      const name = T(
+        "MyPaperNotes-自動備份-{0}{1}.mypapernotes",
+        day,
+        n > 1 ? "-" + n : "",
+      );
       if ((await sizeOf(folder, name)) === null) return name;
     }
   }
@@ -199,11 +199,11 @@ const AutoBackup = (() => {
     else
       MarginBackup.download(
         blob,
-        "MyPaperNotes-自動備份-" +
-          today() +
-          "-" +
-          clock(new Date(), "") +
-          ".mypapernotes",
+        T(
+          "MyPaperNotes-自動備份-{0}-{1}.mypapernotes",
+          today(),
+          clock(new Date(), ""),
+        ),
       );
     await put({
       kept: change,
@@ -218,27 +218,27 @@ const AutoBackup = (() => {
   }
   async function explain(error, folder) {
     if (error.name === "BadBackup")
-      return (
-        error.message +
-        "這份備份會無法還原，所以這次沒有存檔。之前的備份都還在。請重新打開瀏覽器再試。"
+      return T(
+        "{0}這份備份會無法還原，所以這次沒有存檔。之前的備份都還在。請重新打開瀏覽器再試。",
+        error.message,
       );
     if (error.name === "QuotaExceededError")
-      return "電腦的可用空間不夠。請清出空間，再按「再試一次」。";
+      return T("電腦的可用空間不夠。請清出空間，再按「再試一次」。");
     try {
       if (folder) for await (const _ of folder.keys()) break;
     } catch {
-      return (
-        "無法開啟「" +
-        folder.name +
-        "」，資料夾可能已經移動、改名或刪除。請按「換資料夾」重新選擇。"
+      return T(
+        "無法開啟「{0}」，資料夾可能已經移動、改名或刪除。請按「換資料夾」重新選擇。",
+        folder.name,
       );
     }
-    return "這次沒有存成功，之前的備份都還在。下次有變動時會再試一次。";
+    return T("這次沒有存成功，之前的備份都還在。下次有變動時會再試一次。");
   }
   async function report(error) {
     const { folder, problem } = await read();
     await put({ problem: await explain(error, folder) });
-    if (!problem && !Shelf.isHome()) toast("自動備份沒有成功，請回首頁查看。");
+    if (!problem && !Shelf.isHome())
+      toast(T("自動備份沒有成功，請回首頁查看。"));
   }
   async function run(manual = false) {
     clearTimeout(timer);
@@ -253,9 +253,9 @@ const AutoBackup = (() => {
     }
     working--;
     draw();
-    if (result === "downloaded") toast("正在下載備份檔。");
-    if (manual && result === "saved") toast("備份完成。");
-    if (manual && result === "empty") toast("還沒有論文可以備份。");
+    if (result === "downloaded") toast(T("正在下載備份檔。"));
+    if (manual && result === "saved") toast(T("備份完成。"));
+    if (manual && result === "empty") toast(T("還沒有論文可以備份。"));
     // After a failure, wait for the next change, the next visit or the button.
     if (result !== "failed" && result !== "paused") plan().catch(() => {});
   }
@@ -296,7 +296,7 @@ const AutoBackup = (() => {
         ...access,
       });
     } catch (e) {
-      if (e.name !== "AbortError") toast("無法選擇資料夾，請再試一次。");
+      if (e.name !== "AbortError") toast(T("無法選擇資料夾，請再試一次。"));
       return;
     }
     await alone(async () => {
@@ -320,7 +320,7 @@ const AutoBackup = (() => {
     try {
       await alone(() => put({ downloads: true, change: crypto.randomUUID() }));
     } catch {
-      return toast("無法開啟自動備份，請檢查瀏覽器的儲存空間。");
+      return toast(T("無法開啟自動備份，請檢查瀏覽器的儲存空間。"));
     } finally {
       working--;
     }
@@ -331,13 +331,13 @@ const AutoBackup = (() => {
     const { folder } = await read(),
       answer = await folder?.requestPermission(access).catch(() => "denied");
     if (answer === "granted") return run(true);
-    if (folder) toast("瀏覽器沒有允許存檔，自動備份仍然暫停。");
+    if (folder) toast(T("瀏覽器沒有允許存檔，自動備份仍然暫停。"));
     draw();
   }
   async function stop() {
     clearTimeout(timer);
     await alone(() => transact("readwrite", (state) => state.clear()));
-    toast("已關閉自動備份，存好的備份檔會留著。");
+    toast(T("已關閉自動備份，存好的備份檔會留著。"));
     draw();
   }
 
@@ -349,22 +349,30 @@ const AutoBackup = (() => {
           86400000,
       );
     return (
-      (["今天", "昨天"][days] ||
-        date.getMonth() + 1 + " 月 " + date.getDate() + " 日") +
+      ([T("今天"), T("昨天")][days] ||
+        T(
+          "{0} 月 {1} 日",
+          english
+            ? date.toLocaleString(T.locale, { month: "short" })
+            : date.getMonth() + 1,
+          date.getDate(),
+        )) +
       " " +
       clock(date, ":")
     );
   };
   const button = {
-    choose: () => B("folder", "選擇備份資料夾", "AutoBackup.choose()", "green"),
-    start: () => B("download", "開啟自動備份", "AutoBackup.start()", "green"),
+    choose: () =>
+      B("folder", T("選擇備份資料夾"), "AutoBackup.choose()", "green"),
+    start: () =>
+      B("download", T("開啟自動備份"), "AutoBackup.start()", "green"),
     save: (style = "green") =>
-      B("download", "立即備份", "AutoBackup.save()", style),
-    again: () => B("download", "再試一次", "AutoBackup.save()", "green"),
-    resume: () => B("check", "繼續自動備份", "AutoBackup.resume()", "green"),
+      B("download", T("立即備份"), "AutoBackup.save()", style),
+    again: () => B("download", T("再試一次"), "AutoBackup.save()", "green"),
+    resume: () => B("check", T("繼續自動備份"), "AutoBackup.resume()", "green"),
     change: () =>
-      B("folder", "換資料夾", "AutoBackup.choose()", "shelf-outline"),
-    stop: () => B("x", "關閉自動備份", "AutoBackup.stop()", "shelf-outline"),
+      B("folder", T("換資料夾"), "AutoBackup.choose()", "shelf-outline"),
+    stop: () => B("x", T("關閉自動備份"), "AutoBackup.stop()", "shelf-outline"),
   };
   // The wording of the browser's own buttons and settings.
   const chinese = /^zh/.test(navigator.language),
@@ -372,34 +380,36 @@ const AutoBackup = (() => {
     safari = /^Apple/.test(navigator.vendor);
   function permission() {
     if (!safari || navigator.maxTouchPoints)
-      return "請在瀏覽器的設定裡，允許這個網站下載檔案。";
-    const [path, allow] = chinese
-      ? ["「設定」→「網站」→「下載項目」", "允許"]
-      : ["「Settings」→「Websites」→「Downloads」", "Allow"];
-    return (
-      "請打開 Safari 的" +
-      path +
-      "，把 " +
-      E(location.hostname) +
-      " 設為「" +
-      allow +
-      "」。"
+      return T("請在瀏覽器的設定裡，允許這個網站下載檔案。");
+    const path = chinese
+      ? ["設定", "網站", "下載項目"]
+      : ["Settings", "Websites", "Downloads"];
+    return T(
+      "請打開 Safari 的{0}，把 {1} 設為「{2}」。",
+      path.map((name) => T("「{0}」", name)).join("→"),
+      E(location.hostname),
+      chinese ? "允許" : "Allow",
     );
   }
   const paused = (folder) =>
-    "<strong>自動備份暫停了。</strong>瀏覽器要你再同意一次，才能存到「" +
-    E(folder.name) +
-    "」。選「" +
-    always +
-    "」，之後就不會再問。";
+    "<strong>" +
+    T("自動備份暫停了。") +
+    "</strong>" +
+    T(
+      "瀏覽器要你再同意一次，才能存到「{0}」。選「{1}」，之後就不會再問。",
+      E(folder.name),
+      always,
+    );
   // The home page stays quiet unless the backup needs the reader.
   function homeLine(mode, { folder, last, problem, change, kept }) {
     if (mode === "paused")
       return "<p>" + paused(folder) + "</p>" + button.resume();
     if (mode === "failed")
       return (
-        "<p><strong>自動備份沒有成功。</strong>" +
-        E(problem) +
+        "<p><strong>" +
+        T("自動備份沒有成功。") +
+        "</strong>" +
+        E(T.known(problem) ? problem : "") +
         "</p>" +
         button.again() +
         (folder ? button.change() : "")
@@ -410,14 +420,14 @@ const AutoBackup = (() => {
       (waiting ? "" : I("check")) +
       "<span>" +
       (working
-        ? "正在自動備份…"
+        ? T("正在自動備份…")
         : last
-          ? (folder ? "上次自動備份：" : "上次下載備份：") +
+          ? (folder ? T("上次自動備份：") : T("上次下載備份：")) +
             when(last.time) +
-            (waiting ? "，之後有新的變動" : "")
+            (waiting ? T("，之後有新的變動") : "")
           : waiting
-            ? "已開啟自動備份，稍後會下載第一份"
-            : "已開啟自動備份，匯入論文後就會開始") +
+            ? T("已開啟自動備份，稍後會下載第一份")
+            : T("已開啟自動備份，匯入論文後就會開始")) +
       "</span>" +
       (waiting ? button.save("shelf-outline") : "")
     );
@@ -426,18 +436,24 @@ const AutoBackup = (() => {
     const { folder, last, problem, change, kept, copies } = state;
     if (mode === "off" && !folders)
       return [
-        "開啟後，論文、筆記或畫線有變動時，網站會自動下載一份完整備份到「下載項目」（Downloads），不用自己匯出。",
+        T(
+          "開啟後，論文、筆記或畫線有變動時，網站會自動下載一份完整備份到「下載項目」（Downloads），不用自己匯出。",
+        ),
         button.start(),
-        "瀏覽器會先問能不能從這個網站下載，請按「允許」（Allow）。" +
+        T("瀏覽器會先問能不能從這個網站下載，請按「允許」（Allow）。") +
           (safari
-            ? "太久沒打開的網站，Safari 可能會清掉裡面的資料，所以建議開啟。"
+            ? T("太久沒打開的網站，Safari 可能會清掉裡面的資料，所以建議開啟。")
             : ""),
       ];
     if (mode === "off")
       return [
-        "選一個電腦資料夾。之後匯入論文、寫筆記或畫線，網站會自動把備份存進去，不用自己匯出。",
+        T(
+          "選一個電腦資料夾。之後匯入論文、寫筆記或畫線，網站會自動把備份存進去，不用自己匯出。",
+        ),
         button.choose(),
-        "請先在「文件」（Documents）裡新增一個資料夾，例如「論文備份」，再選它。瀏覽器不接受直接選「文件」、「桌面」或「下載項目」。選好後它會問能不能存檔，請允許。",
+        T(
+          "請先在「文件」（Documents）裡新增一個資料夾，例如「論文備份」，再選它。瀏覽器不接受直接選「文件」、「桌面」或「下載項目」。選好後它會問能不能存檔，請允許。",
+        ),
       ];
     let text,
       main = button.save();
@@ -445,44 +461,54 @@ const AutoBackup = (() => {
       text = paused(folder);
       main = button.resume();
     } else if (mode === "failed") {
-      text = "<strong>上次沒有備份成功。</strong>" + E(problem);
+      text =
+        "<strong>" +
+        T("上次沒有備份成功。") +
+        "</strong>" +
+        E(T.known(problem) ? problem : "");
       main = button.again();
-    } else if (working) text = "正在備份…";
+    } else if (working) text = T("正在備份…");
     else if (last) {
       const more =
         (copies === 1 && !folder
-          ? "請到「下載項目」（Downloads）確認有這個檔案。"
-          : "") + (change === kept ? "" : "有新的變動，稍後會自動備份。");
+          ? T("請到「下載項目」（Downloads）確認有這個檔案。")
+          : "") + (change === kept ? "" : T("有新的變動，稍後會自動備份。"));
       text =
-        "上次備份：" +
-        when(last.time) +
-        " · " +
-        Math.max(0.1, last.size / 1048576).toFixed(1) +
-        " MB" +
-        (more && "。" + more);
+        T(
+          "上次備份：{0} · {1} MB",
+          when(last.time),
+          Math.max(0.1, last.size / 1048576).toFixed(1),
+        ) + (more && T("。{0}", more));
     } else
       text =
         change === kept
-          ? "已開啟，匯入論文後就會開始備份。"
-          : "已開啟，稍後會存第一份備份。";
+          ? T("已開啟，匯入論文後就會開始備份。")
+          : T("已開啟，稍後會存第一份備份。");
     if (!folder)
       return [
         text,
         main + button.stop(),
-        "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。<br>沒看到檔案時，" +
+        T(
+          "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。",
+        ) +
+          "<br>" +
+          T("沒看到檔案時，") +
           permission() +
           (safari
-            ? "<br>太久沒打開的網站，Safari 可能會清掉裡面的資料。長時間不用之前，請先按「立即備份」。"
+            ? "<br>" +
+              T(
+                "太久沒打開的網站，Safari 可能會清掉裡面的資料。長時間不用之前，請先按「立即備份」。",
+              )
             : ""),
       ];
     return [
       text,
       main + button.change() + button.stop(),
-      "存在電腦的「" +
-        E(folder.name) +
-        "」資料夾。網站開著時，有變動就會自動備份。每天一個檔案，保留最近 " +
-        keep +
-        " 個。需要時按「還原備份」，選日期最新的檔案。",
+      T(
+        "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每天一個檔案，保留最近 {1} 個。需要時按「還原備份」，選日期最新的檔案。",
+        E(folder.name),
+        keep,
+      ),
     ];
   }
   async function draw() {

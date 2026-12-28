@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./language.mjs";
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 const [P, F, A] = Function(
   src("outline") +

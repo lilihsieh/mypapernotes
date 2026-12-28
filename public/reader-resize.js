@@ -26,7 +26,7 @@
     handle.setAttribute("aria-valuemin", min);
     handle.setAttribute("aria-valuemax", max);
     handle.setAttribute("aria-valuenow", width);
-    handle.setAttribute("aria-valuetext", "側欄寬度 " + width + " 像素");
+    handle.setAttribute("aria-valuetext", T("側欄寬度 {0} 像素", width));
   });
   observer.observe(paper);
   observer.observe(panel);

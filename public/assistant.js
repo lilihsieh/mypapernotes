@@ -7,12 +7,13 @@ let aiJob = null,
   aiPending = null,
   aiSetupError = "",
   aiShowAsk = true;
-const settingsButton = () => B("settings-2", "", "settingsAI()", "", "AI 設定");
-const aiLegend = "AI 依節錄整理，點頁碼查看所用段落。";
+const settingsButton = () =>
+  B("settings-2", "", "settingsAI()", "", T("AI 設定"));
+const aiLegend = T("AI 依節錄整理，點頁碼查看所用段落。");
 const aiSuggestions = [
-  "研究方法是什麼？",
-  "這篇研究的主要發現是什麼？",
-  "研究有哪些限制？",
+  T("研究方法是什麼？"),
+  T("這篇研究的主要發現是什麼？"),
+  T("研究有哪些限制？"),
 ];
 const hasText = () => doc.parts.some((p) => p[1].trim().length > 8);
 const missingPages = () =>
@@ -20,8 +21,8 @@ const missingPages = () =>
 function aiModeSwitch() {
   return (
     '<div class="row ai-switch">' +
-    B("sparkles", "AI 問答", "switchAsk(true)", aiShowAsk ? "active" : "") +
-    B("search", "原文搜尋", "switchAsk(false)", !aiShowAsk ? "active" : "") +
+    B("sparkles", T("AI 問答"), "switchAsk(true)", aiShowAsk ? "active" : "") +
+    B("search", T("原文搜尋"), "switchAsk(false)", !aiShowAsk ? "active" : "") +
     "</div>"
   );
 }
@@ -33,7 +34,7 @@ const percentOf = (value) =>
   value >= 1 ? 100 : Math.min(99, Math.max(0, Math.round(100 * (value || 0))));
 function meterText(value, estimated) {
   const n = percentOf(value);
-  return (estimated && n && n < 100 ? "約 " : "") + n + "%";
+  return (estimated && n && n < 100 ? T("約") + " " : "") + n + "%";
 }
 // Every meter is determinate. Unknown model work is shown as a stage estimate,
 // never as an elapsed-time timer and never as 100 until the result validates.
@@ -78,12 +79,14 @@ function aiLabel() {
     "ai-btn " +
     (aiEnabled ? "enabled" : "") +
     (aiJob ? " busy" : j ? " done" : "");
-  b.title = j ? j.status : "Gemini 設定";
+  b.title = j ? j.status : T("Gemini 設定");
   b.innerHTML =
     I(j && !aiJob ? "check" : "sparkles") +
     (j
       ? "<span data-ai-percent>" + meterText(j.value, j.estimated) + "</span>"
-      : "<span>" + (aiEnabled ? "Gemini" : "連接 Gemini") + "</span>");
+      : "<span>" +
+        (aiEnabled ? "" : '<span class="ai-verb">' + T("連接") + " </span>") +
+        "Gemini</span>");
   if (j) {
     b.insertAdjacentHTML(
       "beforeend",
@@ -120,7 +123,7 @@ function aiActivity() {
   return workMeter(j.status, j.value, {
     live: true,
     estimated: j.estimated,
-    action: B("x", "", "stopAI()", "", "停止處理"),
+    action: B("x", "", "stopAI()", "", T("停止處理")),
   });
 }
 function showFinished(job) {
@@ -185,14 +188,14 @@ function aiErrorBox() {
   return aiError
     ? '<div class="ai-alert">' +
         E(aiError) +
-        B("settings-2", "AI 設定", "settingsAI()") +
+        B("settings-2", T("AI 設定"), "settingsAI()") +
         "</div>"
     : "";
 }
 function stopAI() {
   if (!aiJob) return;
   aiJob.ctrl.abort();
-  aiProgress("正在停止…", aiJob.value, aiJob.estimated);
+  aiProgress(T("正在停止…"), aiJob.value, aiJob.estimated);
 }
 function refreshAssistant() {
   if (!doc || tab === 1) {
@@ -215,7 +218,7 @@ function refreshAssistant() {
 }
 async function aiRun(kind, work, needsModel = true) {
   if (aiJob) {
-    toast("一次處理一項工作。可先停止目前的工作。");
+    toast(T("一次處理一項工作。可先停止目前的工作。"));
     return false;
   }
   let ctrl = new AbortController(),
@@ -225,7 +228,7 @@ async function aiRun(kind, work, needsModel = true) {
     kind,
     ctrl,
     signal: ctrl.signal,
-    status: "準備中…",
+    status: T("準備中…"),
     value: 0,
     paper,
     live: "",
@@ -246,7 +249,7 @@ async function aiRun(kind, work, needsModel = true) {
       return;
     const elapsed = Math.floor((Date.now() - job.since) / 1000);
     if (elapsed < 10) return;
-    const status = job.status + " · 已等 " + elapsed + " 秒";
+    const status = T("{0} · 已等 {1} 秒", job.status, elapsed);
     $("#enableAI").title = status;
     for (const el of document.querySelectorAll("[data-ai-status]"))
       el.textContent = status;
@@ -254,42 +257,42 @@ async function aiRun(kind, work, needsModel = true) {
   let ok = false;
   try {
     if (needsModel && !Gemini.active())
-      throw Error("連線已過期，請重新連接 Gemini。");
+      throw Error(T("連線已過期，請重新連接 Gemini。"));
     ctrl.signal.throwIfAborted();
     await work(job);
     ctrl.signal.throwIfAborted();
     if (job.value < 1)
       aiProgress(
         {
-          setup: "Gemini 已連接",
-          ask: "回答已完成",
-          relation: "關聯分析已完成",
-          ocr: "文字辨識已完成",
-        }[kind] || "處理完成",
+          setup: T("Gemini 已連接"),
+          ask: T("回答已完成"),
+          relation: T("關聯分析已完成"),
+          ocr: T("文字辨識已完成"),
+        }[kind] || T("處理完成"),
         1,
       );
     ok = true;
   } catch (err) {
-    if (ctrl.signal.aborted) toast("已停止，已完成的內容會保留。");
+    if (ctrl.signal.aborted) toast(T("已停止，已完成的內容會保留。"));
     else {
       const msg = String(err.message || "");
-      let notice = /[\u3400-\u9fff]/.test(msg)
+      let notice = T.known(msg)
         ? msg
-        : "暫時無法處理這次請求，請檢查連線或縮短選取的段落。";
+        : T("暫時無法處理這次請求，請檢查連線或縮短選取的段落。");
       if (kind === "ask" && paper === doc && !aiDraft)
         aiDraft = job.question || "";
       if (
         kind === "card" &&
         ["TIMEOUT", "GOOGLE_SERVER", "BUSY", "GOOGLE"].includes(err.code)
       )
-        notice += " 可稍後再分析，或在下方選擇單一欄位整理。";
+        notice += " " + T("可稍後再分析，或在下方選擇單一欄位整理。");
       if (kind === "translate" && job.draft && paper === doc) {
         if (err.code === "TIMEOUT")
           notice =
-            "Gemini 這次未能及時回應。" +
+            T("Gemini 這次未能及時回應。") +
             (job.draft.outputs.length
-              ? "已翻好的段落會保留。"
-              : "請稍後點「重試翻譯」。");
+              ? T("已翻好的段落會保留。")
+              : T("請稍後點「重試翻譯」。"));
         job.draft.issue = notice;
         save();
       }
@@ -345,7 +348,7 @@ function aiRoute(fn) {
           }
         };
       setTimeout(wait, 100);
-    } else toast("請等待目前的工作結束，或按 × 停止。");
+    } else toast(T("請等待目前的工作結束，或按 × 停止。"));
     return;
   }
   if (!aiEnabled || !Gemini.active()) return settingsAI(fn);
@@ -365,7 +368,7 @@ function aiSummary(paper, k) {
 }
 async function analyzePaper(reset = false, only = -1) {
   if (!aiEnabled) return settingsAI(() => analyzePaper(reset, only));
-  if (aiJob) return toast("請先停止進行中的工作。");
+  if (aiJob) return toast(T("請先停止進行中的工作。"));
   const paper = doc;
   if (
     missingPages().length &&
@@ -375,49 +378,62 @@ async function analyzePaper(reset = false, only = -1) {
     let ok = await scanPages();
     if (!ok || paper !== doc) return;
   }
-  if (!hasText()) return toast("未讀到本文，請先辨識掃描頁。");
+  if (!hasText()) return toast(T("未讀到本文，請先辨識掃描頁。"));
   if (tab !== 0) side(0);
   const data = aiData();
-  const keys = only >= 0 ? [only] : [0, 1, 2, 3, 4, 5, 6];
+  const some = Array.isArray(only),
+    keys = some
+      ? only
+      : only >= 0
+        ? [only]
+        : [...fieldOrder].sort((a, b) => a - b);
   await aiRun("card", async (job) => {
-    const label = only >= 0 ? fields[only][1] : "研究卡";
+    const label = !some && only >= 0 ? fields[only][1] : T("研究卡");
     const report = (n, state) => {
       if (aiJob !== job || job.signal.aborted) return;
       const status =
         state === "retrying"
-          ? "服務暫時無法回應，準備重試"
+          ? T("服務暫時無法回應，準備重試")
           : state === "retry"
-            ? "正在重試 · 1 / 1"
+            ? T("正在重試 · 1 / 1")
             : state === "waiting"
-              ? "正在整理" + label + " · 0 / " + keys.length
-              : "已收到 " + n + " / " + keys.length + " 個欄位";
+              ? T("正在整理{0} · 0 / {1}", label, keys.length)
+              : T("已收到 {0} / {1} 個欄位", n, keys.length);
       aiProgress(status, n > 0 ? n / keys.length : 0.08, !n);
     };
-    job.field = only;
-    aiProgress("正在挑選論文段落…");
+    job.field = some ? -1 : only;
+    aiProgress(T("正在挑選論文段落…"));
     refreshAssistant();
     if (tab === 0) $("#side").scrollTop = 0;
-    const result = await Gemini.research(paper, keys, job.signal, report);
+    const { card, brief, quotes } = await Gemini.research(
+      paper,
+      keys,
+      job.signal,
+      report,
+    );
     verifyPaper(job);
-    Object.assign(data.fields, result);
-    data.complete = [0, 1, 2, 3, 4, 5, 6].every((k) => data.fields[k]);
+    Object.assign(data.fields, card);
+    if (keys.length > 1) data.quotes = quotes;
+    Study.keepBrief(paper.id, brief);
+    // Cards from before there were eleven fields stay complete.
+    data.complete ||= fieldOrder.every((k) => data.fields[k]);
     save();
-    aiProgress(label + "已完成 · " + keys.length + " / " + keys.length, 1);
+    aiProgress(T("{0}已完成 · {1} / {2}", label, keys.length, keys.length), 1);
     if (hidden("right") || tab !== 0)
-      toast(label + "已完成 · " + keys.length + " / " + keys.length);
+      toast(T("{0}已完成 · {1} / {2}", label, keys.length, keys.length));
   });
 }
 async function relatePaper() {
   const focus = topic.slice(0, 400);
   aiRoute(() =>
     aiRun("relation", async (job) => {
-      aiProgress("挑選相關段落…", 0.05, true);
+      aiProgress(T("挑選相關段落…"), 0.05, true);
       const refs = [
         ...Evidence.pick(doc, { q: focus, count: 10 }),
         ...Evidence.pick(doc, { field: 2, count: 4 }),
         ...Evidence.pick(doc, { field: 0, count: 3 }),
       ];
-      aiProgress("分析與研究方向的關聯…", 0.2, true);
+      aiProgress(T("分析與研究方向的關聯…"), 0.2, true);
       const r = await Gemini.respond("relation", { focus }, refs, job.signal);
       verifyPaper(job);
       aiData().relation = { ...r, focus };
@@ -433,8 +449,7 @@ function aiSources(refs) {
       .map((c, index) =>
         B(
           "book-open",
-          "p. " +
-            (c.i + 1) +
+          T("第 {0} 頁", c.i + 1) +
             (refs.filter((f) => f.i === c.i).length > 1
               ? " · " + (index + 1)
               : ""),
@@ -482,17 +497,20 @@ function aiJump(i, s, len) {
 function aiResearch() {
   let data = doc.insights,
     fieldsMade = data?.fields || {};
+  const missing = fieldOrder.filter((k) => !fieldsMade[k]),
+    brief = Study.briefOf(doc.id);
   let scan =
     !aiJob && missingPages().length
       ? '<div class="ai-alert">' +
-        missingPages().length +
-        " 頁沒有可讀文字。" +
-        B("scan-text", "辨識掃描頁", "scanPages(true)") +
+        T("{0} 頁沒有可讀文字。", missingPages().length) +
+        B("scan-text", T("辨識掃描頁"), "scanPages(true)") +
         "</div>"
       : "";
   let top =
-    '<div class="row spread"><h3>Research Card</h3>' +
-    B("download", "", "exportNotes()", "", "Export Markdown") +
+    '<div class="row spread"><h3>' +
+    T("研究卡") +
+    "</h3>" +
+    B("download", "", "exportNotes()", "", T("匯出筆記")) +
     "</div><div id=aiActivity>" +
     aiActivity() +
     aiErrorBox() +
@@ -503,32 +521,47 @@ function aiResearch() {
       '<div class="ai-start"><div class="row spread"><b>' +
       I("sparkles") +
       " Gemini</b>" +
-      B("", "連接", "settingsAI()", "green") +
-      "</div><small>一次整理研究卡、核對出處，或用繁體中文提問。使用自己的免費專案金鑰。</small></div>";
+      B("", T("連接"), "settingsAI()", "green") +
+      "</div><small>" +
+      T(
+        "一次整理研究卡、核對出處，或用繁體中文提問。使用自己的免費專案金鑰。",
+      ) +
+      "</small></div>";
   if (aiEnabled && Gemini.paused() && !aiError)
     top +=
-      '<div class="ai-alert">額度受限，已暫停自動分析。可稍後手動重試。</div>';
+      '<div class="ai-alert">' +
+      T("額度受限，已暫停自動分析。可稍後手動重試。") +
+      "</div>";
   if (aiEnabled && !aiJob)
     top +=
       '<div class="row ai-run">' +
       B(
         "sparkles",
-        data?.complete ? "重新分析" : "分析這篇論文",
+        data?.complete ? T("重新分析") : T("分析這篇論文"),
         "analyzePaper(true)",
         "active",
       ) +
       settingsButton() +
       "</div>";
+  const names = missing.map((k) => fields[k][1]).join(T("、"));
+  if (aiEnabled && !aiJob && data?.complete && names)
+    top +=
+      '<div class="ai-alert">' +
+      T("研究卡現在還會整理{0}，以及可以引用的句子。", names) +
+      B("sparkles", T("補上"), "analyzePaper(true,[" + missing + "])") +
+      "</div>";
+  if (brief) top += '<p class="card-brief">' + E(brief) + "</p>";
   top +=
     "<small>" +
     (Object.keys(fieldsMade).length
       ? aiLegend
-      : "原文關鍵句擷取 · 尚未以 AI 整理") +
+      : T("原文關鍵句擷取 · 尚未以 AI 整理")) +
     "</small>";
   return (
     top +
-    fields
-      .map(([icon, title, re, bg, ink], k) => {
+    fieldOrder
+      .map((k) => {
+        const [icon, title, re, bg, ink] = fields[k];
         let result = fieldsMade[k],
           processing = aiJob?.field === k;
         const [t, i] = result ? ["", -1] : extract(re);
@@ -542,21 +575,25 @@ function aiResearch() {
           ">" +
           I(icon) +
           "</span>" +
+          "<span>" +
           title +
+          "</span>" +
           I("chevron-down") +
           "</summary>" +
           (processing
             ? '<div class="row ai-running">' +
               I("sparkles") +
-              " 閱讀相關段落中…</div>"
+              " " +
+              T("閱讀相關段落中…") +
+              "</div>"
             : "") +
           "<div class=answer>" +
           (result?.generated
             ? "<span class=ai-tag>" +
-              (result.provider === "gemini" ? "Gemini" : "本機 AI") +
+              (result.provider === "gemini" ? "Gemini" : T("本機 AI")) +
               "</span>"
             : !result
-              ? "<span class=plain-tag>原文</span>"
+              ? "<span class=plain-tag>" + T("原文") + "</span>"
               : "") +
           E(result?.text || t) +
           '</div><div class="row ai-links">' +
@@ -564,7 +601,7 @@ function aiResearch() {
           (aiEnabled && !aiJob
             ? B(
                 "sparkles",
-                result ? "重新整理" : "AI 整理",
+                result ? T("重新整理") : T("AI 整理"),
                 "analyzePaper(true," + k + ")",
                 "ai-mini",
               )
@@ -573,29 +610,73 @@ function aiResearch() {
         );
       })
       .join("") +
+    quoteCard() +
     relation()
+  );
+}
+// Sentences that were found in the paper word for word.
+function quoteCard() {
+  const rows = (doc.insights?.quotes || [])
+    .map((q, n) => [q, n])
+    .filter(([q]) => doc.parts[q.i]?.[1].slice(q.s, q.s + q.t.length) === q.t);
+  if (!rows.length) return "";
+  return (
+    '<details data-field="quotes" open><summary><span class=badge>' +
+    I("quote") +
+    "</span><span>" +
+    T("可以引用的句子") +
+    "</span>" +
+    I("chevron-down") +
+    "</summary>" +
+    rows
+      .map(
+        ([q, n]) =>
+          '<div class="card-quote"><blockquote>' +
+          E(q.t) +
+          '</blockquote><div class="row ai-links">' +
+          B(
+            "book-open",
+            T("第 {0} 頁", q.i + 1),
+            "aiJump(" + q.i + "," + q.s + "," + q.t.length + ")",
+            "ref",
+          ) +
+          B("copy", T("複製和出處"), "Study.copyQuote(" + n + ")", "ai-mini") +
+          B(
+            "notebook-pen",
+            T("存入筆記"),
+            "Study.noteQuote(" + n + ")",
+            "ai-mini",
+          ) +
+          "</div></div>",
+      )
+      .join("") +
+    "</details>"
   );
 }
 function aiConnection() {
   let r = doc.insights?.relation;
   if (r?.focus === topic)
     return (
-      "<div class=ai-relation><b>延伸想法 · 待驗證</b><div class=break>" +
+      "<div class=ai-relation><b>" +
+      T("延伸想法 · 待驗證") +
+      "</b><div class=break>" +
       E(r.text) +
       "</div>" +
       aiSources(r.refs) +
-      B("sparkles", "重新分析", "relatePaper()", "ai-mini") +
+      B("sparkles", T("重新分析"), "relatePaper()", "ai-mini") +
       "</div>"
     );
   return aiEnabled
-    ? B("sparkles", "分析與論文的關聯", "relatePaper()", "ai-relation")
+    ? B("sparkles", T("分析與論文的關聯"), "relatePaper()", "ai-relation")
     : "";
 }
 function aiChat() {
   const history = doc.insights?.chat || [],
     working = aiJob?.kind === "ask" && aiJob.paper === doc;
   return (
-    '<div class="row spread"><h3>Ask this paper</h3>' +
+    '<div class="row spread"><h3>' +
+    T("問這篇論文") +
+    "</h3>" +
     settingsButton() +
     "</div>" +
     aiModeSwitch() +
@@ -606,21 +687,28 @@ function aiChat() {
     draftPanel() +
     "</div><small>" +
     (aiEnabled
-      ? "只傳本篇論文節錄、問題與必要的追問脈絡。問答保存在本機。"
-      : "連接 Gemini 後可針對論文提問，也可以直接搜尋原文。") +
-    "</small>" +
-    '<textarea id=query maxlength=640 placeholder="想了解這篇論文的哪一部分？" oninput="aiDraft=this.value" onkeydown="if(event.key===&quot;Enter&quot;&&!event.shiftKey&&!event.isComposing){event.preventDefault();askAI()}">' +
+      ? T("只傳本篇論文節錄、問題與必要的追問脈絡。問答保存在本機。")
+      : T("連接 Gemini 後可針對論文提問，也可以直接搜尋原文。")) +
+    '</small><textarea id=query maxlength=640 placeholder="' +
+    T("想了解這篇論文的哪一部分？") +
+    '" oninput="aiDraft=this.value" onkeydown="if(event.key===&quot;Enter&quot;&&!event.shiftKey&&!event.isComposing){event.preventDefault();askAI()}">' +
     E(aiDraft) +
-    "</textarea>" +
-    '<div class="row spread">' +
-    B("send", aiEnabled ? "提問" : "連接 Gemini 並提問", "askAI()", "green") +
-    (history.length ? B("trash-2", "清除問答", "clearChat()", "muted") : "") +
+    '</textarea><div class="row spread">' +
+    B(
+      "send",
+      aiEnabled ? T("提問") : T("連接 Gemini 並提問"),
+      "askAI()",
+      "green",
+    ) +
+    (history.length
+      ? B("trash-2", T("清除問答"), "clearChat()", "muted")
+      : "") +
     "</div>" +
     (working
       ? "<div class=card><b>" +
         E(aiJob.question || "") +
         '</b><div class="answer break" id=aiLive>' +
-        E(aiJob.live || "正在閱讀相關段落…") +
+        E(aiJob.live || T("正在閱讀相關段落…")) +
         "</div></div>"
       : "") +
     (history.length
@@ -631,7 +719,7 @@ function aiChat() {
               "<div class=card><b class=break>" +
               E(h.q) +
               '</b><div class="answer break"><span class=ai-tag>' +
-              (h.provider === "gemini" ? "Gemini" : "本機 AI") +
+              (h.provider === "gemini" ? "Gemini" : T("本機 AI")) +
               "</span>" +
               (h.targetLanguage
                 ? '<span dir="auto" lang="' +
@@ -643,13 +731,15 @@ function aiChat() {
               "</div>" +
               aiSources(h.refs) +
               '<div class="row ai-tools">' +
-              B("copy", "複製", "copyAnswer(" + i + ")") +
-              B("notebook-pen", "存入筆記", "noteAnswer(" + i + ")") +
+              B("copy", T("複製"), "copyAnswer(" + i + ")") +
+              B("notebook-pen", T("存入筆記"), "noteAnswer(" + i + ")") +
               "</div></div>",
           )
           .join("") +
         "</div>"
-      : "<hr><small>試著問問</small>" +
+      : "<hr><small>" +
+        T("試著問問") +
+        "</small>" +
         aiSuggestions
           .map((s, i) =>
             B(
@@ -664,8 +754,8 @@ function aiChat() {
   );
 }
 function clearChat() {
-  if (aiJob) return toast("請先停止處理。");
-  if (confirm("只清除這篇論文的問答？已儲存的筆記會保留。")) {
+  if (aiJob) return toast(T("請先停止處理。"));
+  if (confirm(T("只清除這篇論文的問答？已儲存的筆記會保留。"))) {
     aiData().chat = [];
     if (doc.translationDrafts)
       for (const code of Object.keys(Translation.languages))
@@ -685,24 +775,20 @@ function noteAnswer(i) {
     color: "sky",
     quote: Annotations.quote(ranges),
     t:
-      "[AI] " +
-      h.q +
-      "\n" +
-      h.a +
-      "\n依據：" +
-      h.refs.map((c) => doc.parts[c.i][0]).join("、"),
+      T("[AI] {0}\n{1}\n依據：", h.q, h.a) +
+      h.refs.map((c) => pageName(c.i)).join(T("、")),
   });
   save();
   refreshInk();
-  toast("已加入這篇論文的筆記。");
+  toast(T("已加入這篇論文的筆記。"));
 }
 async function copyAnswer(i) {
   const h = aiData().chat[i];
   try {
     await navigator.clipboard.writeText(h.a);
-    toast("已複製");
+    toast(T("已複製"));
   } catch {
-    modal("複製答案", "<textarea readonly>" + E(h.a) + "</textarea>");
+    modal(T("複製答案"), "<textarea readonly>" + E(h.a) + "</textarea>");
   }
 }
 function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
@@ -714,7 +800,7 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
   }
   if (!hasText()) {
     reveal(0);
-    return toast("這篇論文需要先辨識掃描頁。");
+    return toast(T("這篇論文需要先辨識掃描頁。"));
   }
   aiRoute(() =>
     aiRun("ask", async (job) => {
@@ -722,7 +808,7 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
       aiDraft = "";
       job.question = q;
       reveal(2);
-      aiProgress("比對這篇論文的段落…", 0.05, true);
+      aiProgress(T("比對這篇論文的段落…"), 0.05, true);
       const data = aiData(),
         prior = data.chat[0];
       let question = q,
@@ -735,10 +821,10 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
           selectedInfo.t,
           selectedInfo.range,
         );
-        question =
-          "請用白話繁體中文解釋「" +
-          selectedInfo.t.slice(0, 1300) +
-          "」在論文中的意思，保留英文術語。";
+        question = T(
+          "請用白話繁體中文解釋「{0}」在論文中的意思，保留英文術語。",
+          selectedInfo.t.slice(0, 1300),
+        );
       } else {
         const follow =
           prior &&
@@ -754,7 +840,7 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
           ...Evidence.pick(doc, { field: 2, count: 2 }),
         ];
       }
-      aiProgress("Gemini 正在閱讀相關段落…", 0.2, true);
+      aiProgress(T("Gemini 正在閱讀相關段落…"), 0.2, true);
       const result = await Gemini.respond(
         "ask",
         { question, prior: history },
@@ -777,7 +863,7 @@ function aiExplain() {
   const info = { i: anchor, t: selected, range: picked[0] };
   const askSelection = () =>
     askAI(
-      "解釋「" + info.t.slice(0, 150) + (info.t.length > 150 ? "…" : "") + "」",
+      T("解釋「{0}{1}」", info.t.slice(0, 150), info.t.length > 150 ? "…" : ""),
       info,
     );
   if (!aiEnabled) return settingsAI(askSelection);
@@ -803,7 +889,9 @@ function draftPanel(i) {
         "</div>"
       : "";
   const text = outputs.length
-    ? '<div class="zh translate-preview"><span class="ai-tag">部分譯文</span>' +
+    ? '<div class="zh translate-preview"><span class="ai-tag">' +
+      T("部分譯文") +
+      "</span>" +
       E(outputs.join("\n\n")) +
       "</div>"
     : "";
@@ -812,23 +900,21 @@ function draftPanel(i) {
     // Selected text already has a live progress bar at the top of Ask.
     if (i !== undefined) action = aiActivity();
   } else {
-    const msg = draft.issue || "翻譯已暫停";
+    const msg = T.known(draft.issue) ? draft.issue : T("翻譯已暫停");
     action =
       '<div class="translate-paused"><span>' +
       E(msg) +
       "</span>" +
       workMeter(
-        "已保留的翻譯進度",
+        T("已保留的翻譯進度"),
         Math.min(0.99, outputs.length / chunks.length),
       ) +
-      '<div class="row spread"><small>已完成 ' +
-      outputs.length +
-      " / " +
-      chunks.length +
-      " 段</small>" +
+      '<div class="row spread"><small>' +
+      T("已完成 {0} / {1} 段", outputs.length, chunks.length) +
+      "</small>" +
       B(
         "languages",
-        outputs.length ? "繼續翻譯" : "重試翻譯",
+        outputs.length ? T("繼續翻譯") : T("重試翻譯"),
         i === undefined
           ? "resumeTranslation()"
           : "resumeTranslation('" + i + "')",
@@ -868,7 +954,7 @@ function cancelQueued(key) {
 function drainTranslations() {
   if (aiJob) return;
   if (!aiEnabled || !Gemini.active() || Gemini.paused?.()) {
-    clearTranslationQueue("翻譯已暫停，請確認 Gemini 連線和額度後重試。");
+    clearTranslationQueue(T("翻譯已暫停，請確認 Gemini 連線和額度後重試。"));
     return;
   }
   for (const [key, item] of translationQueue) {
@@ -943,12 +1029,12 @@ function paragraphPanel(key, pageIndex) {
   const open = here && expanded;
   const label =
     pending || queued
-      ? "查看翻譯進度"
+      ? T("查看翻譯進度")
       : text
         ? open
-          ? "收起譯文"
-          : "顯示譯文"
-        : "翻譯此段";
+          ? T("收起譯文")
+          : T("顯示譯文")
+        : T("翻譯此段");
   const across = byPage && block.spans[0].i !== block.spans.at(-1).i;
   const button =
     '<button type="button" class="para-translate ' +
@@ -957,7 +1043,7 @@ function paragraphPanel(key, pageIndex) {
     label +
     " · " +
     Translation.languages[translationLanguage] +
-    (across ? "（完整跨頁段落）" : "") +
+    (across ? T("（完整跨頁段落）") : "") +
     '" aria-label="' +
     label +
     '" ' +
@@ -971,8 +1057,8 @@ function paragraphPanel(key, pageIndex) {
     "</button>";
   if (!here) return button;
   const waiting = queued
-    ? workMeter("等待翻譯", 0, {
-        action: B("x", "", "cancelQueued('" + key + "')", "", "取消排隊"),
+    ? workMeter(T("等待翻譯"), 0, {
+        action: B("x", "", "cancelQueued('" + key + "')", "", T("取消排隊")),
       })
     : pending
       ? draftPanel(key)
@@ -987,17 +1073,19 @@ function paragraphPanel(key, pageIndex) {
         body +=
           '<details class="prior-translation" id="prior-' +
           E(oldKey) +
-          '"><summary>保有標記的先前譯文</summary>' +
+          '"><summary>' +
+          T("保有標記的先前譯文") +
+          "</summary>" +
           translatedText(block.i, old.text, oldKey) +
           "</details>";
     }
     if (!waiting)
       body += B(
         "languages",
-        "重新翻譯",
+        T("重新翻譯"),
         "redoParagraph('" + key + "')",
         "redo-translation",
-        "重新翻成" + Translation.languages[translationLanguage],
+        T("重新翻成{0}", Translation.languages[translationLanguage]),
       );
   }
   return body + waiting;
@@ -1054,7 +1142,7 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
   const key = target ?? "selection";
   const source = isSelection ? selection : flow.blocks.get(target)?.source;
   if (!source) return;
-  if (!source.trim()) return toast("沒有可翻譯的文字。");
+  if (!source.trim()) return toast(T("沒有可翻譯的文字。"));
   if (!isSelection && aiJob && aiEnabled && Gemini.active()) {
     const targetLanguage = queuedLanguage ?? translationLanguage;
     if (
@@ -1114,13 +1202,14 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
       const report = ({ phase, done, total, count }) => {
         if (job !== aiJob || paper !== doc || job.signal.aborted) return;
         const part =
-          total === 1 ? "此段" : "第 " + (done + 1) + " / " + total + " 部分";
+          total === 1 ? T("此段") : T("第 {0} / {1} 部分", done + 1, total);
         const label =
           phase === "smaller"
-            ? "正在分成短段重試 · " + part
+            ? T("正在分成短段重試 · {0}", part)
             : phase === "retrying"
-              ? "尚未收到完整譯文，準備重試一次"
-              : "正在翻譯" + part + (count ? " · 已收到 " + count + " 字" : "");
+              ? T("尚未收到完整譯文，準備重試一次")
+              : T("正在翻譯{0}", part) +
+                (count ? " " + T("· 已收到 {0} 字", count) : "");
         // Count confirmed source characters plus a bounded estimate for
         // output in flight. The final length is unknown until Gemini stops.
         const size = draft.chunks.reduce((n, c) => n + c.length, 0) || 1;
@@ -1145,7 +1234,7 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
       });
       verifyPaper(job);
       if (!isSelection && flow.blocks.get(key)?.source !== source)
-        throw Error("段落已重新整理，請再選一次。");
+        throw Error(T("段落已重新整理，請再選一次。"));
       delete drafts[storageKey];
       if (isSelection) {
         const refs =
@@ -1155,19 +1244,19 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
             ? [{ i: range.i, s: range.s, t: range.t }]
             : Evidence.selection(doc, i, source, range);
         aiData().chat.unshift({
-          q:
-            languageName +
-            "翻譯「" +
-            source.slice(0, 150) +
-            (source.length > 150 ? "…" : "") +
-            "」",
+          q: T(
+            "{0}翻譯「{1}{2}」",
+            languageName,
+            source.slice(0, 150),
+            source.length > 150 ? "…" : "",
+          ),
           a: text,
           targetLanguage,
           provider: "gemini",
           refs,
         });
         if (tab === 2) $("#side").scrollTop = 0;
-        if (tab !== 2 || hidden("right")) toast("反白譯文已存入 Ask。");
+        if (tab !== 2 || hidden("right")) toast(T("譯文已存入「提問」。"));
       } else {
         // Page coordinates remain immutable. One translation belongs to one
         // complete paragraph, regardless of the active reading mode.
@@ -1181,22 +1270,22 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
           raw ||
           !$("#translation-" + key)
         )
-          toast("已儲存" + languageName + "譯文。");
+          toast(T("已儲存{0}譯文。", languageName));
       }
       save();
-      aiProgress(languageName + "翻譯完成", 1);
+      aiProgress(T("{0}翻譯完成", languageName), 1);
     });
   });
 }
 
 async function scanPages(manual = false) {
-  if (aiJob) return toast("請先停止進行中的工作。");
+  if (aiJob) return toast(T("請先停止進行中的工作。"));
   const missing = missingPages();
   if (!missing.length) return true;
   let ok = await aiRun(
     "ocr",
     async (job) => {
-      aiProgress("載入英中辨識工具…", 0.03, true);
+      aiProgress(T("載入英中辨識工具…"), 0.03, true);
       const t = (await import("./ocr/tesseract.esm.min.js")).default;
       const base = new URL("./ocr/", location.href).href;
       let worker,
@@ -1204,7 +1293,7 @@ async function scanPages(manual = false) {
       function scanProgress(n, fraction) {
         if (job === aiJob && !job.signal.aborted)
           aiProgress(
-            "辨識掃描頁 " + (n + 1) + " / " + missing.length,
+            T("辨識掃描頁 {0} / {1}", n + 1, missing.length),
             0.1 + (0.88 * (n + fraction)) / missing.length,
             true,
           );

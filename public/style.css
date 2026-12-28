@@ -74,6 +74,10 @@ svg.lucide {
   flex-shrink: 0;
   vertical-align: middle;
 }
+/* Until the page is in the language of the reader. */
+.translating body {
+  visibility: hidden;
+}
 header {
   padding: 0 25px;
   height: 66px;
@@ -713,6 +717,11 @@ header #enableAI {
 }
 .ai-btn.enabled {
   background: transparent;
+}
+@media (max-width: 760px) {
+  .ai-verb {
+    display: none;
+  }
 }
 .ai-btn.enabled:hover,
 .ai-btn:hover {
@@ -1810,6 +1819,9 @@ button.note-quote {
   display: block;
   margin: 0 8px 14px;
   line-height: 1.65;
+}
+dialog p {
+  font-family: inherit;
 }
 .translation-language {
   display: flex;

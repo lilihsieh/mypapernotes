@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import "./language.mjs";
 
 const script = readFileSync("public/reader-resize.js", "utf8");
 
@@ -10,9 +11,15 @@ function fixture(saved, raw = false) {
   const state = { available: 1080, saves: [], captures: 0, restores: 0 };
   const handle = {
     offsetWidth: 12,
-    setAttribute(name, value) { this[name] = String(value); },
-    setPointerCapture(id) { state.pointer = id; },
-    addEventListener(type, fn) { events[type] = fn; },
+    setAttribute(name, value) {
+      this[name] = String(value);
+    },
+    setPointerCapture(id) {
+      state.pointer = id;
+    },
+    addEventListener(type, fn) {
+      events[type] = fn;
+    },
   };
   const panel = {
     minWidth: "310px",
@@ -28,12 +35,18 @@ function fixture(saved, raw = false) {
   };
   const paper = {
     minWidth: "430px",
-    get offsetWidth() { return state.available - panel.offsetWidth; },
+    get offsetWidth() {
+      return state.available - panel.offsetWidth;
+    },
   };
   const reader = {
     classList: {
-      add() { state.dragging = true; },
-      remove() { state.dragging = false; },
+      add() {
+        state.dragging = true;
+      },
+      remove() {
+        state.dragging = false;
+      },
     },
   };
   const area = {
@@ -58,8 +71,11 @@ function fixture(saved, raw = false) {
     "#readerResize": handle,
   };
   runInNewContext(script, {
+    T,
     $: (name) => elements[name],
-    raw, art, area,
+    raw,
+    art,
+    area,
     getComputedStyle: (el) => el,
     readPreference: () => saved,
     savePreference: (key, value) => state.saves.push([key, value]),
@@ -68,15 +84,28 @@ function fixture(saved, raw = false) {
       assert.equal(anchor, state.captures);
       state.restores++;
     },
-    requestAnimationFrame(fn) { state.frame = fn; return 1; },
-    cancelAnimationFrame() { state.frame = null; },
+    requestAnimationFrame(fn) {
+      state.frame = fn;
+      return 1;
+    },
+    cancelAnimationFrame() {
+      state.frame = null;
+    },
     ResizeObserver: class {
-      constructor(callback) { state.layout = callback; }
+      constructor(callback) {
+        state.layout = callback;
+      }
       observe() {}
     },
   });
   const fire = (type, props) =>
-    events[type]({ type, button: 0, pointerId: 3, preventDefault() {}, ...props });
+    events[type]({
+      type,
+      button: 0,
+      pointerId: 3,
+      preventDefault() {},
+      ...props,
+    });
   return { fire, handle, panel, area, state };
 }
 
@@ -158,8 +187,10 @@ test("Opening a phone keyboard leaves the Notes panel open", () => {
     tools() {},
   };
   runInNewContext(
-    app.slice(app.indexOf("const narrow ="), app.indexOf("function toggle(s)")) +
-      app.slice(app.indexOf("let readerWidth"), app.indexOf("let libraryDocs")),
+    app.slice(
+      app.indexOf("const narrow ="),
+      app.indexOf("function toggle(s)"),
+    ) + app.slice(app.indexOf("let readerWidth")),
     context,
   );
   context.innerWidth = 390;

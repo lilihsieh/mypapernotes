@@ -8,6 +8,10 @@ const Evidence = (() => {
     /\b(\d+ (?:healthy |adult |young )?(?:participants?|volunteers?|people|students?|subjects?|users?|individuals?)|participants?|volunteers?|recruited|sample size|n\s*=\s*\d+)\b|受試|招募|參與者|樣本/i,
     /\b((?:in)?dependent variables?|conditions?|we (measured|recorded)|outcome measures?|performance metrics|manipulated|control group|compared|measured)\b|測量|自變項|依變項|變數/i,
     /\b(future (?:directions?|research|work|stud\w+|investigation\w*)|further (?:research|work|investigat\w+|study)|remains to be|still unknown|open question\w*)\b|未來研究|後續研究/i,
+    /\b(however|despite|little (?:is known|attention|research)|(?:prior|previous|existing) (?:works?|research|studies|methods?|approaches|tools|systems)|gap|challeng\w+|motivat\w+|increasingly|introduction)\b|研究背景|研究動機|過去的?研究|文獻/i,
+    /\b(contributions?|contributes?|we (?:present|introduce|propose|developed?|contribute|describe)|novel|first (?:to|study|work)|new (?:approach|method|system|technique|model|framework)|unlike (?:prior|previous|existing)|in contrast to)\b|貢獻|首次|本文提出/i,
+    /\b(defined? as|refers? to|is (?:called|known as)|we (?:define|call|term)|definitions?|so-called|i\.e\.|denotes?|abbreviated)|定義|稱為|是指/i,
+    /\b(conclu(?:de|sions?)|implications?|in summary|we (?:recommend|suggest)|practical|design (?:guidelines?|recommendations?)|practitioners?|applications?|takeaways?)\b|結論|建議|應用|啟示/i,
   ];
   const labels = [
     /目的|問題|研究什麼|aim|question|hypothesis/i,
@@ -17,6 +21,10 @@ const Evidence = (() => {
     /人數|受試|幾個人|多少人|參與者|樣本|招募|participants?|sample/i,
     /變[數項]|測量|指標|比較|variable|measure/i,
     /未來|後續|future/i,
+    /背景|動機|為什麼要(?:做|研究)|background|motivation/i,
+    /貢獻|創新|新在哪|contribution|novelty/i,
+    /名詞|術語|定義|是什麼意思|definition|terminology/i,
+    /結論|應用|啟示|怎麼用|implication|application/i,
   ];
   const translations = [
     [/眨眼|眨動|閉眼/, "blink eyeblink"],
@@ -167,11 +175,14 @@ const Evidence = (() => {
             sem +
             score +
             (field === 0 && c.i === 0 ? 3 : 0) +
+            // Papers begin with the reasons and end with the conclusions.
+            ([7, 8].includes(field) && c.i <= 1 ? 4 : 0) +
+            (field === 10 && c.i >= paper.parts.length * 0.6 ? 4 : 0) +
             (field < 0 && current === c.i ? 2 : 0),
         };
       })
       .sort((a, b) => b.score - a.score);
-    if ([3, 4, 5, 6].includes(field)) hits = hits.filter((x) => x.signal >= 6);
+    if (field >= 3) hits = hits.filter((x) => x.signal >= 6);
     if (field >= 0 && hits.some((x) => x.signal >= 6))
       hits = hits.filter((x) => x.signal >= 5);
     return hits.slice(0, count).map(({ t, i, s }) => ({ t, i, s }));

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import test from "node:test";
 import assert from "node:assert/strict";
+import "./language.mjs";
 
 const S = Function(
   "icons",
@@ -102,7 +103,8 @@ test("Translated playback and replay use a local voice for the selected language
   player.stop();
 });
 test("The bundled voice is used only for supported languages, including after voice errors", () => {
-  const errors = [], offline = [];
+  const errors = [],
+    offline = [];
   const options = {
     failed: (message) => errors.push(message),
     fallback: {

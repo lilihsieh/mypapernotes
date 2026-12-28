@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./language.mjs";
 
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 const app = src("app");
@@ -67,7 +68,11 @@ function reader() {
       between(app, "let picked =", "function readSelection"),
       between(app, "function refreshNotes", "function revealTranslationMark"),
       between(assistant, "function noteAnswer(", "async function copyAnswer"),
-      between(assistant, "function storeParagraph(", "function paragraphPanel("),
+      between(
+        assistant,
+        "function storeParagraph(",
+        "function paragraphPanel(",
+      ),
       `
       let tab = 0, page = 0, doc;
       const icons = {}, pop = {}, aiShowAsk = true, Shelf = { updateDescription() {} },
@@ -86,7 +91,10 @@ function reader() {
   )(document, storage);
   const paper = {
     id: 9,
-    parts: [["p1", "First passage"], ["p2", "Second passage"]],
+    parts: [
+      ["p1", "First passage"],
+      ["p2", "Second passage"],
+    ],
     notes: [],
     marks: [],
     insights: { chat: [{ q: "word?", a: "meaning", refs: [] }] },
@@ -124,13 +132,20 @@ test("Notes keeps the selected quote, unfinished text and caret through an AI lo
   const field = r.field("memo");
   assert.equal(field.value, text);
   assert.equal(r.document.activeElement, field);
-  assert.deepEqual([field.selectionStart, field.selectionEnd, field.scrollTop], [4, 7, 35]);
+  assert.deepEqual(
+    [field.selectionStart, field.selectionEnd, field.scrollTop],
+    [4, 7, 35],
+  );
   assert.equal(r.panel.scrollTop, 30);
   assert.match(r.field("memoContext").innerHTML, /mint.*First/);
   assert.equal(r.paper.notes.length, 0);
   r.book.finish();
   assert.deepEqual(r.paper.notes[0], {
-    t: text.trim(), quote: "First", ranges: quote(), color: "mint", i: 0,
+    t: text.trim(),
+    quote: "First",
+    ranges: quote(),
+    color: "mint",
+    i: 0,
   });
   assert.equal(r.field("memo").value, "");
   assert.equal(r.field("memoContext").innerHTML, "");
@@ -138,14 +153,23 @@ test("Notes keeps the selected quote, unfinished text and caret through an AI lo
 
 test("Editing in the original card survives an AI answer inserted ahead of it", () => {
   const r = reader();
-  const note = { i: 0, t: "舊筆記", quote: "First", ranges: quote(), color: "mint" };
+  const note = {
+    i: 0,
+    t: "舊筆記",
+    quote: "First",
+    ranges: quote(),
+    color: "mint",
+  };
   r.paper.notes.push({ t: "另一則", i: 1 }, note);
   r.side(1);
   r.panel.scrollTop = 350;
   r.book.edit(1);
   assert.equal(r.panel.scrollTop, 350);
   assert.equal(r.document.activeElement, r.field("note-edit-1"));
-  assert.match(r.panel.html, /note-card note-editor.*First.*note-edit-1.*儲存筆記/s);
+  assert.match(
+    r.panel.html,
+    /note-card note-editor.*First.*note-edit-1.*儲存筆記/s,
+  );
   assert.equal(r.field("note-edit-1").value, note.t);
   r.type("note-edit-1", "修改中");
   r.book.shade(1, 3);
@@ -226,7 +250,9 @@ test("Changing a translated paragraph preserves drafts linked to the old wording
 
 test("Storage failure cannot break in-page draft recovery", () => {
   const r = reader();
-  r.storage.setItem = () => { throw new Error("disabled"); };
+  r.storage.setItem = () => {
+    throw new Error("disabled");
+  };
   r.type("memo", "還沒寫完");
   r.book.stash();
   r.side(2);

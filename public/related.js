@@ -156,14 +156,14 @@ const Related = (() => {
   function problem(code, seconds = 0) {
     const minutes = Math.ceil(seconds / 60),
       text = {
-        network: "連不上論文資料庫。請確認網路後再試一次。",
-        limit:
-          "免費查詢次數用完了，大約 " +
-          (minutes > 90
-            ? Math.round(minutes / 60) + " 小時"
-            : minutes + " 分鐘") +
-          "後恢復。",
-        down: "論文資料庫暫時沒有回應，請過幾分鐘再試。",
+        network: T("連不上論文資料庫。請確認網路後再試一次。"),
+        limit: T(
+          "免費查詢次數用完了，大約 {0}後恢復。",
+          minutes > 90
+            ? T("{0} 小時", Math.round(minutes / 60))
+            : T("{0} 分鐘", minutes),
+        ),
+        down: T("論文資料庫暫時沒有回應，請過幾分鐘再試。"),
       };
     return Object.assign(new Error(text[code]), { code });
   }
@@ -604,7 +604,7 @@ const Related = (() => {
           cites: w.cited_by_count || 0,
           refs: (w.referenced_works || []).map(short),
         }));
-    step("找常被一起引用的論文", 0.2);
+    step(T("找常被一起引用的論文"), 0.2);
     const [groups, refs] = await Promise.all([
       alex({ filter: "cites:" + any, group_by: "referenced_works" }),
       mine.size
@@ -624,7 +624,7 @@ const Related = (() => {
       citing = groups?.meta?.count || 0,
       often = [...together].filter(([, n]) => n > 1 || citing < 2),
       close = telling(refs);
-    step("找參考文獻相近的論文", 0.45);
+    step(T("找參考文獻相近的論文"), 0.45);
     const pages = Math.min(
       2,
       Math.ceil(close.reduce((n, r) => n + r.cites, 0) / 200),
@@ -664,7 +664,7 @@ const Related = (() => {
         .sort((a, b) => b.points - a.points)
         .slice(0, 50);
     if (!top.length) return [];
-    step("讀取論文資料", 0.75);
+    step(T("讀取論文資料"), 0.75);
     const data = await alex({
       select: full,
       filter: "openalex:" + top.map((w) => w.id).join("|"),
@@ -857,10 +857,22 @@ const Related = (() => {
           .replace(suffix, "")
           .match(/(?:(?<=\S\s+)\p{Ll}[\p{Ll}']*\s+)*\S+$/u)?.[0] || "";
   }
+  function nameParts(name) {
+    const last = surname(name);
+    return {
+      last,
+      first: String(name || "")
+        .replace(suffix, "")
+        .slice(0, last ? -last.length : undefined)
+        .trim(),
+      more: String(name || "").match(suffix)?.[1] || "",
+    };
+  }
   function byline(w, most = 3) {
     const names = w.authors.slice(0, most).join(", ");
     return (
-      names + (w.authors.length > most ? " 等 " + w.authors.length + " 人" : "")
+      names +
+      (w.authors.length > most ? " " + T("等 {0} 人", w.authors.length) : "")
     );
   }
   function citation(w) {
@@ -868,9 +880,7 @@ const Related = (() => {
       names = (
         list.length > 20 ? [...list.slice(0, 19), list.at(-1)] : list
       ).map((name) => {
-        const last = surname(name),
-          more = name.match(suffix)?.[1],
-          first = name.replace(suffix, "").slice(0, -last.length).trim();
+        const { last, first, more } = nameParts(name);
         if (!first) return name;
         const initials = first
           .split(/\s+/)
@@ -951,6 +961,7 @@ const Related = (() => {
     citations,
     search,
     surname,
+    nameParts,
     byline,
     citation,
     publisher,

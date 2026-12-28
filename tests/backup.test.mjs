@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import "./language.mjs";
 const Catalog = Function(
   readFileSync("public/catalog.js", "utf8") + "\nreturn Catalog",
 )();
@@ -130,4 +131,77 @@ test("A PDF that cannot be read is named, and is never backed up as if it were f
   await assert.rejects(backup.load({ ...paper, file: lost }));
   const { file, ...older } = paper;
   assert.equal((await backup.load(older)).file, undefined);
+});
+
+const work = Catalog.cleanWork({
+  title: "Example",
+  authors: ["Ada Lovelace"],
+  year: 2020,
+  doi: "10.1/example",
+});
+const extras = [
+  [
+    "study:12",
+    {
+      status: "done",
+      brief: { text: "一句話", by: "ai" },
+      cells: { method: "眼動儀" },
+      work,
+    },
+  ],
+  ["wish:doi:10.1/other", { work, added: 5 }],
+];
+test("Reading status, summaries, the table and the reading list are in the backup", async () => {
+  const blob = backup.encode({ ...data, extras }, { "margin.language": "en" }),
+    result = await backup.decode(blob);
+  assert.deepEqual(result.extras, extras);
+  assert.deepEqual(result.descriptions, data.descriptions);
+  assert.deepEqual(result.settings, { "margin.language": "en" });
+  // An open tab with the previous version writes everything into one list.
+  const mixed = await backup.decode(
+    backup.encode({ ...data, descriptions: [...data.descriptions, ...extras] }),
+  );
+  assert.deepEqual(mixed.extras, extras);
+  assert.deepEqual(mixed.descriptions, data.descriptions);
+});
+test("An older backup without them is restored as before", async () => {
+  const result = await backup.decode(backup.encode(data));
+  assert.deepEqual(result.extras, []);
+  const bytes = new Uint8Array(await backup.encode(data).arrayBuffer()),
+    n = new DataView(bytes.buffer).getUint32(8),
+    { extras: none, ...older } = JSON.parse(
+      new TextDecoder().decode(bytes.slice(12, 12 + n)),
+    ),
+    json = new TextEncoder().encode(JSON.stringify(older)),
+    header = bytes.slice(0, 12);
+  new DataView(header.buffer).setUint32(8, json.length);
+  const file = new Blob([header, json, bytes.slice(12 + n)]);
+  assert.deepEqual((await backup.decode(file)).extras, []);
+  assert.deepEqual((await backup.decode(file)).descriptions, data.descriptions);
+});
+test("Damaged or unknown extras are left out, and the papers are restored all the same", async () => {
+  const result = await backup.decode(
+    backup.encode({
+      ...data,
+      extras: [
+        ...extras,
+        null,
+        ["study:99", { status: "done" }],
+        ["study:x", { status: "done" }],
+        ["study:12.5", { status: "done" }],
+        ["other:12", { status: "done" }],
+        ["wish:broken", { work: { title: "" } }],
+        ["wish:" + "x".repeat(600), { work }],
+        ["wish:text", "text"],
+        [12, "not an extra"],
+      ],
+    }),
+  );
+  assert.deepEqual(result.extras, extras);
+  assert.equal(result.docs.length, 1);
+  for (const wrong of ["text", 5, { a: 1 }, null])
+    assert.deepEqual(
+      (await backup.decode(backup.encode({ ...data, extras: wrong }))).extras,
+      [],
+    );
 });

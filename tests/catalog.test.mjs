@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
+import "./language.mjs";
 const Catalog = Function(
   readFileSync("public/catalog.js", "utf8") + "\nreturn Catalog",
 )();
@@ -169,4 +170,174 @@ test("A description is searchable and counted by the Notes filter even without p
     [42, 67],
   );
   assert.equal(Catalog.listing(all, collections, { q: "眨眼" }).total, 0);
+});
+
+const study = (id, more) => ({ ...all.find((p) => p.id === id), study: more });
+test("A paper is to read, being read or read. Without a choice, opening it decides", () => {
+  assert.deepEqual(Object.keys(Catalog.states), ["todo", "reading", "done"]);
+  const state = (more) => Catalog.stateOf({ pos: 0, lastOpened: 0, ...more });
+  assert.equal(state({}), "todo");
+  assert.equal(state({ lastOpened: 5 }), "reading");
+  assert.equal(state({ pos: 3 }), "reading");
+  assert.equal(state({ lastOpened: 5, study: { status: "todo" } }), "todo");
+  assert.equal(state({ study: { status: "done" } }), "done");
+  assert.equal(state({ study: { status: "constructor" } }), "todo");
+});
+test("The status tabs count within the folder and search that are open", () => {
+  const papers = [
+    study(42, {
+      status: "done",
+      brief: { text: "手機如何影響閱讀", by: "ai" },
+    }),
+    study(67, { status: "todo", cells: { method: "Eye tracking" } }),
+    study(75, undefined),
+  ];
+  const list = (opts) => Catalog.listing(papers, folders, opts);
+  assert.deepEqual(list({}).counts, { todo: 1, reading: 1, done: 1 });
+  // The numbers of the other tabs stay when one is chosen.
+  const chosen = list({ status: "done" });
+  assert.deepEqual(
+    chosen.rows.map((p) => p.id),
+    [42],
+  );
+  assert.deepEqual(chosen.counts, { todo: 1, reading: 1, done: 1 });
+  assert.equal(chosen.total, 3);
+  assert.deepEqual(list({ folder: 1 }).counts, {
+    todo: 1,
+    reading: 0,
+    done: 1,
+  });
+  // The sentence under the title and the table can be searched too.
+  assert.deepEqual(
+    list({ q: "影響閱讀" }).rows.map((p) => p.id),
+    [42],
+  );
+  assert.deepEqual(
+    list({ q: "eye TRACKING" }).rows.map((p) => p.id),
+    [67],
+  );
+});
+test("Changing one detail of a paper keeps the others, and null removes one", () => {
+  const now = {
+    status: "todo",
+    brief: { text: "一句話", by: "ai" },
+    cells: { method: "a", sample: "b" },
+  };
+  const before = structuredClone(now);
+  assert.deepEqual(Catalog.amend(now, { status: "done" }), {
+    ...now,
+    status: "done",
+  });
+  assert.deepEqual(
+    Catalog.amend(now, { cells: { method: null, result: "c" } }).cells,
+    {
+      sample: "b",
+      result: "c",
+    },
+  );
+  assert.equal(
+    "cells" in Catalog.amend(now, { cells: { method: null, sample: null } }),
+    false,
+  );
+  assert.deepEqual(Catalog.amend(undefined, { status: null }), {});
+  assert.deepEqual(now, before, "what is stored is not changed in place");
+});
+test("Only known details of a paper are taken from a backup", () => {
+  assert.equal(Catalog.cleanWork(null), null);
+  assert.equal(Catalog.cleanWork({ title: "  " }), null);
+  const work = Catalog.cleanWork({
+    title: "T",
+    authors: ["A", 5, null],
+    year: "2020",
+    page: "javascript:alert(1)",
+    free: 'https://a.example/"onclick=',
+    html: "<b>",
+  });
+  assert.deepEqual(
+    [work.authors, work.year, work.page, work.free, "html" in work],
+    [["A"], 2020, "", "", false],
+  );
+  assert.equal(
+    Catalog.cleanWork({ title: "T", page: "https://a.example/x" }).page,
+    "https://a.example/x",
+  );
+  assert.deepEqual(
+    Catalog.cleanStudy({ status: "gone", brief: { text: " " } }),
+    {},
+  );
+  assert.deepEqual(Catalog.cleanStudy("text"), {});
+  assert.deepEqual(
+    Catalog.cleanStudy({
+      status: "done",
+      brief: { text: "", by: "me" },
+      cells: { method: "x", "a b": "y", result: 7 },
+      work: { title: "" },
+      more: 1,
+    }),
+    { status: "done", brief: { text: "", by: "me" }, cells: { method: "x" } },
+  );
+});
+const written = {
+  id: 42,
+  parts: [
+    ["Page 1", "", ""],
+    ["Page 2", "", ""],
+  ],
+  notes: [{ i: 1, t: "可以用在\n報告", quote: "Phones  slow reading" }],
+  marks: [
+    { i: 1, t: "Phones slow reading" },
+    { i: 0, t: "Résumé of the ﬁndings" },
+    { i: 0 },
+  ],
+};
+test("Notes and highlights of every paper can be searched, and nothing is listed twice", () => {
+  const entries = Catalog.noteEntries(written);
+  assert.deepEqual(
+    entries.map((n) => [n.kind, n.k, n.page]),
+    [
+      ["note", 0, "Page 2"],
+      ["mark", 1, "Page 1"],
+    ],
+  );
+  const notes = new Map([[42, entries]]),
+    find = (q) => Catalog.findNotes(notes, all, q).map((x) => x.note.kind);
+  assert.deepEqual(find("報告"), ["note"]);
+  assert.deepEqual(find("用在 報告"), ["note"]);
+  assert.deepEqual(
+    find("phones 報告"),
+    ["note"],
+    "the note and its quotation together",
+  );
+  assert.deepEqual(find("résumé FINDINGS"), ["mark"]);
+  assert.deepEqual(find("報告 missing"), []);
+  assert.deepEqual(find("   "), []);
+  assert.deepEqual(Catalog.noteEntries({ parts: [] }), []);
+});
+test("A result shows the words around the first hit and marks all of them", () => {
+  const line = (text, q, ...more) => {
+    const { pieces, cut } = Catalog.excerpt(text, q, ...more);
+    assert.ok(text.includes(pieces.map((p) => p.text).join("")));
+    return [
+      pieces.map((p) => (p.hit ? `[${p.text}]` : p.text)).join(""),
+      ...cut,
+    ];
+  };
+  assert.deepEqual(line("Reading on phones", "PHONES"), [
+    "Reading on [phones]",
+    false,
+    false,
+  ]);
+  assert.deepEqual(line("the ﬁndings", "findings"), [
+    "the [ﬁndings]",
+    false,
+    false,
+  ]);
+  assert.deepEqual(line("aaa", "aa"), ["[aa][a]", false, false]);
+  assert.deepEqual(line("nothing", "zzz"), ["nothing", false, false]);
+  const long = "word ".repeat(100) + "眼動儀" + " more".repeat(100),
+    [text, before, after] = line(long, "眼動儀");
+  assert.ok(text.includes("[眼動儀]") && before && after);
+  assert.ok(
+    text.length < 220 && /^\s?word/.test(text) && /more\s?$/.test(text),
+  );
 });

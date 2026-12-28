@@ -19,9 +19,11 @@ const LibraryTools = (() => {
     if (el)
       el.textContent =
         (estimate.usage == null
-          ? "無法取得使用量"
-          : "網站已使用 " + (estimate.usage / 1048576).toFixed(1) + " MB") +
-        (persistent ? " · 已取得持久化儲存" : " · 一般瀏覽器儲存");
+          ? T("無法取得使用量")
+          : T("網站已使用 {0} MB", (estimate.usage / 1048576).toFixed(1))) +
+        (persistent
+          ? " " + T("· 已取得持久化儲存")
+          : " " + T("· 一般瀏覽器儲存"));
     const save = $("#persistLibrary");
     if (save) save.disabled = persistent || !navigator.storage?.persist;
   };
@@ -29,10 +31,10 @@ const LibraryTools = (() => {
     const el = $("#offlineStatus");
     if (el)
       el.textContent = offlineReady
-        ? "離線閱讀已就緒"
+        ? T("離線閱讀已就緒")
         : offlineError
-          ? "離線快取尚未完成，請連網重新整理再試。"
-          : "準備離線資源中…";
+          ? T("離線快取尚未完成，請連網重新整理再試。")
+          : T("準備離線資源中…");
   }
   async function startOffline() {
     if (!("serviceWorker" in navigator)) {
@@ -66,16 +68,43 @@ const LibraryTools = (() => {
     }
   }
   function view() {
-    if (!db) return toast("請等論文載入完成。");
+    if (!db) return toast(T("請等論文載入完成。"));
     modal(
-      "備份與設定",
-      '<div class="library-settings"><section><h4>備份與移轉</h4><p>將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。</p><div class="library-settings-actions"><button class="green" id="backupLibrary">' +
+      T("備份與設定"),
+      '<div class="library-settings"><section><h4>' +
+        T("備份與移轉") +
+        "</h4><p>" +
+        T(
+          "將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。",
+        ) +
+        '</p><div class="library-settings-actions"><button class="green" id="backupLibrary">' +
         I("download") +
-        '匯出所有論文和筆記</button><button class="shelf-outline" id="restoreLibrary">' +
+        T("匯出所有論文和筆記") +
+        '</button><button class="shelf-outline" id="restoreLibrary">' +
         I("upload") +
-        '還原備份</button></div><small>還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。</small><p id="backupWarning" role="status"></p></section><section id="autoBackup"><h4>自動備份</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section><h4>儲存空間</h4><p id="storageStatus">正在檢查…</p><button class="shelf-outline" id="persistLibrary">要求持久化儲存</button><small>即使取得持久化儲存，仍建議定期備份。</small></section><section><h4>離線閱讀與安裝</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
+        T("還原備份") +
+        "</button></div><small>" +
+        T(
+          "還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。",
+        ) +
+        '</small><p id="backupWarning" role="status"></p></section><section id="autoBackup"><h4>' +
+        T("自動備份") +
+        '</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section><h4>' +
+        T("儲存空間") +
+        '</h4><p id="storageStatus">' +
+        T("正在檢查…") +
+        '</p><button class="shelf-outline" id="persistLibrary">' +
+        T("要求持久化儲存") +
+        "</button><small>" +
+        T("即使取得持久化儲存，仍建議定期備份。") +
+        "</small></section><section><h4>" +
+        T("離線閱讀與安裝") +
+        '</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
         I("monitor") +
-        "安裝 My Paper Notes</button><small>離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。</small></section></div>",
+        T("安裝 My Paper Notes") +
+        "</button><small>" +
+        T("離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。") +
+        "</small></section></div>",
     );
     d.className = "shelf-dialog library-dialog";
     $("#backupLibrary").onclick = exportAll;
@@ -86,10 +115,12 @@ const LibraryTools = (() => {
       try {
         const yes = await navigator.storage.persist();
         toast(
-          yes ? "已取得持久化儲存。" : "瀏覽器未授予持久化儲存，仍可正常使用。",
+          yes
+            ? T("已取得持久化儲存。")
+            : T("瀏覽器未授予持久化儲存，仍可正常使用。"),
         );
       } catch {
-        toast("這個瀏覽器無法要求持久化儲存。");
+        toast(T("這個瀏覽器無法要求持久化儲存。"));
       }
       await storageStatus();
     };
@@ -101,8 +132,20 @@ const LibraryTools = (() => {
       } else {
         d.close();
         modal(
-          "安裝 My Paper Notes",
-          "<p>Mac Safari：選擇「檔案」→「加入 Dock」。<br>Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 My Paper Notes」。<br>iPhone Safari：分享 → 加入主畫面。</p><p>若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。</p>",
+          T("安裝 My Paper Notes"),
+          "<p>" +
+            T("Mac Safari：選擇「檔案」→「加入 Dock」。") +
+            "<br>" +
+            T(
+              "Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 My Paper Notes」。",
+            ) +
+            "<br>" +
+            T("iPhone Safari：分享 → 加入主畫面。") +
+            "</p><p>" +
+            T(
+              "若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。",
+            ) +
+            "</p>",
         );
       }
     };
@@ -114,10 +157,10 @@ const LibraryTools = (() => {
     if (working) return;
     working = true;
     $("#backupWarning").textContent = "";
-    const work = localTask("backup", "讀取論文和筆記", d);
+    const work = localTask("backup", T("讀取論文和筆記"), d);
     try {
       const data = await MarginBackup.snapshot(db);
-      work.step("建立備份檔", 0.6);
+      work.step(T("建立備份檔"), 0.6);
       const settings = Object.fromEntries(
         MarginBackup.prefs
           .map((k) => [k, readPreference(k)])
@@ -127,8 +170,10 @@ const LibraryTools = (() => {
       // An export that cannot be restored would be worse than none.
       await MarginBackup.decode(blob).catch((e) => {
         throw Error(
-          e.message +
-            "這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。",
+          T(
+            "{0}這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。",
+            e.message,
+          ),
         );
       });
       MarginBackup.download(
@@ -140,17 +185,19 @@ const LibraryTools = (() => {
       const missing = data.docs.filter(
         (p) => !(p.file instanceof Blob) || !p.file.size,
       ).length;
-      work.done("備份已建立");
+      work.done(T("備份已建立"));
       if (missing) {
         const note = $("#backupWarning");
         if (note)
-          note.textContent =
-            missing + " 篇舊資料沒有 PDF 原檔，已完整保留可用的文字與筆記。";
+          note.textContent = T(
+            "{0} 篇舊資料沒有 PDF 原檔，已完整保留可用的文字與筆記。",
+            missing,
+          );
       }
     } catch (e) {
       work.stop();
       const note = $("#backupWarning"),
-        message = e.message || "無法建立備份。";
+        message = e.message || T("無法建立備份。");
       if (note) note.textContent = message;
       else toast(message);
     } finally {
@@ -161,24 +208,34 @@ const LibraryTools = (() => {
     if (!file || working) return;
     working = true;
     pending = null;
-    const work = localTask("restore", "檢查備份", d);
+    const work = localTask("restore", T("檢查備份"), d);
     try {
       pending = await MarginBackup.decode(file, (p) =>
-        work.step("檢查 PDF 與備份內容", p * 0.9),
+        work.step(T("檢查 PDF 與備份內容"), p * 0.9),
       );
-      work.done("備份檢查完成");
+      work.done(T("備份檢查完成"));
       if (d.open) d.close();
       modal(
-        "還原備份",
-        "<p>備份內有 <strong>" +
-          pending.docs.length +
-          " 篇論文</strong>、" +
-          pending.folders.length +
-          " 個資料夾。</p>" +
+        T("還原備份"),
+        "<p>" +
+          T("備份內有") +
+          " <strong>" +
+          T("{0} 篇論文", pending.docs.length) +
+          "</strong>" +
+          T("、{0} 個資料夾。", pending.folders.length) +
+          "</p>" +
           (pending.docs.some((p) => !p.file)
-            ? "<p>部分舊資料沒有 PDF 原檔，會保留文字及筆記。</p>"
+            ? "<p>" + T("部分舊資料沒有 PDF 原檔，會保留文字及筆記。") + "</p>"
             : "") +
-          '<p>會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。</p><div class="shelf-dialog-actions"><button id="cancelRestore">取消</button><button class="green" id="confirmRestore">合併並還原</button></div>',
+          "<p>" +
+          T(
+            "會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。",
+          ) +
+          '</p><div class="shelf-dialog-actions"><button id="cancelRestore">' +
+          T("取消") +
+          '</button><button class="green" id="confirmRestore">' +
+          T("合併並還原") +
+          "</button></div>",
       );
       d.className = "shelf-dialog";
       $("#cancelRestore").onclick = () => {
@@ -188,7 +245,7 @@ const LibraryTools = (() => {
       $("#confirmRestore").onclick = restore;
     } catch (e) {
       work.stop();
-      toast(e.message || "無法讀取備份。");
+      toast(e.message || T("無法讀取備份。"));
     } finally {
       working = false;
     }
@@ -199,21 +256,21 @@ const LibraryTools = (() => {
     const data = pending;
     pending = null;
     d.close();
-    const work = localTask("restore", "還原 PDF 和筆記");
+    const work = localTask("restore", T("還原 PDF 和筆記"));
     try {
-      work.step("寫入本機資料庫", 0.35);
+      work.step(T("寫入本機資料庫"), 0.35);
       const result = await MarginBackup.merge(db, data);
       AutoBackup.changed();
       if (result.empty)
         for (const [k, v] of Object.entries(data.settings))
           savePreference(k, v);
       await Shelf.refresh();
-      work.done("已還原 " + result.count + " 篇論文");
+      work.done(T("已還原 {0} 篇論文", result.count));
       if (result.empty && Object.keys(data.settings).length)
-        toast("還原完成。重新整理後套用備份的閱讀設定。");
+        toast(T("還原完成。重新整理後套用備份的閱讀設定。"));
     } catch (e) {
       work.stop();
-      toast("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。");
+      toast(T("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。"));
     } finally {
       working = false;
     }

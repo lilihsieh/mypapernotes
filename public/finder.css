@@ -691,8 +691,9 @@ dialog .find-link.green {
     flex-basis: 100%;
   }
   .find-tabs > div:first-child {
+    flex-wrap: wrap;
     width: 100%;
-    gap: 6px 18px;
+    gap: 0 18px;
   }
   .find-tabs [data-tab] {
     min-height: 44px;

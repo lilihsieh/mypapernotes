@@ -2,22 +2,22 @@
 // Jobs run serially and a manual resume starts at the first unconfirmed segment.
 const Translation = (() => {
   const languages = {
-    "zh-TW": "繁體中文（台灣）",
-    "zh-CN": "簡體中文",
-    en: "英文",
-    ja: "日文",
-    ko: "韓文",
-    fr: "法文",
-    de: "德文",
-    es: "西班牙文",
-    it: "義大利文",
-    pt: "葡萄牙文",
-    ru: "俄文",
-    ar: "阿拉伯文",
-    hi: "印地文",
-    th: "泰文",
-    vi: "越南文",
-    id: "印尼文",
+    "zh-TW": T("繁體中文（台灣）"),
+    "zh-CN": T("簡體中文"),
+    en: T("英文"),
+    ja: T("日文"),
+    ko: T("韓文"),
+    fr: T("法文"),
+    de: T("德文"),
+    es: T("西班牙文"),
+    it: T("義大利文"),
+    pt: T("葡萄牙文"),
+    ru: T("俄文"),
+    ar: T("阿拉伯文"),
+    hi: T("印地文"),
+    th: T("泰文"),
+    vi: T("越南文"),
+    id: T("印尼文"),
   };
   const defaultLanguage = "zh-TW";
   const language = (code) =>
@@ -100,11 +100,11 @@ const Translation = (() => {
             part,
           )
         )
-          throw Object.assign(Error("Gemini 只回傳英文原文，請重試翻譯。"), {
+          throw Object.assign(Error(T("Gemini 只回傳英文原文，請重試翻譯。")), {
             code: "RESPONSE",
           });
         if (typeof result !== "string" || !result.trim())
-          throw Object.assign(Error("沒有收到完整譯文。"), {
+          throw Object.assign(Error(T("沒有收到完整譯文。")), {
             code: "RESPONSE",
           });
       } catch (error) {

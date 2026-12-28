@@ -186,7 +186,7 @@ const School = (() => {
     if (
       (readPreference(setting) || "") !== (school ? JSON.stringify(school) : "")
     )
-      toast("無法儲存學校設定，請檢查瀏覽器的儲存空間與權限。");
+      toast(T("無法儲存學校設定，請檢查瀏覽器的儲存空間與權限。"));
     Finder.changed();
   }
 
@@ -198,7 +198,7 @@ const School = (() => {
     try {
       tab.opener = null;
       tab.document.title = "My Paper Notes";
-      tab.document.body.textContent = "正在前往論文頁面…";
+      tab.document.body.textContent = T("正在前往論文頁面…");
     } catch {}
     return tab;
   }
@@ -206,14 +206,15 @@ const School = (() => {
     if (tab?.closed) return;
     if (tab) return tab.location.replace(address);
     modal(
-      "瀏覽器擋住了新分頁",
-      "<p>請按下面的連結打開「" +
-        E(name) +
-        '」。</p><a class="find-link green" target="_blank" rel="noopener noreferrer" href="' +
+      T("瀏覽器擋住了新分頁"),
+      "<p>" +
+        T("請按下面的連結打開「{0}」。", E(name)) +
+        '</p><a class="find-link green" target="_blank" rel="noopener noreferrer" href="' +
         E(address) +
         '">' +
         I("external-link") +
-        "打開論文頁面</a>",
+        T("打開論文頁面") +
+        "</a>",
     );
   }
   async function open(work, name = work.title) {
@@ -241,7 +242,7 @@ const School = (() => {
   async function load() {
     if (!schools) {
       const reply = await fetch("libraries.json");
-      if (!reply.ok) throw Error("無法載入學校清單。");
+      if (!reply.ok) throw Error(T("無法載入學校清單。"));
       schools = (await reply.json()).map(([name, ...links]) => ({
         name,
         links,
@@ -266,7 +267,7 @@ const School = (() => {
     if (d.open) d.close();
     const school = changing ? null : current();
     modal(
-      "學校圖書館",
+      T("學校圖書館"),
       '<div class="school">' +
         (school ? chosen(school, work) : search()) +
         "</div>",
@@ -300,7 +301,7 @@ const School = (() => {
         case "remove":
           choose(null);
           d.close();
-          return toast("已移除學校設定");
+          return toast(T("已移除學校設定"));
       }
     };
     const input = box.querySelector("input");
@@ -327,7 +328,7 @@ const School = (() => {
                 E(s.name) +
                 "</strong><small>" +
                 (pasted?.links && !n
-                  ? "使用你貼上的網址"
+                  ? T("使用你貼上的網址")
                   : E(hostOf(s.links[0]))) +
                 "</small>",
               "school-offer",
@@ -337,12 +338,18 @@ const School = (() => {
           .join("") ||
         "<p>" +
           (!list
-            ? "目前無法載入學校清單，請確認網路。"
+            ? T("目前無法載入學校清單，請確認網路。")
             : pasted?.direct
-              ? "這是出版社本身的網址。如果你就是這樣看到全文的，請按下面的「直接到出版社網站」。"
+              ? T(
+                  "這是出版社本身的網址。如果你就是這樣看到全文的，請按下面的「直接到出版社網站」。",
+                )
               : isAddress(text)
-                ? "這個網址看不出登入方式。請先從圖書館網站打開一篇 IEEE 論文，登入後再複製那一頁的網址。"
-                : "清單裡找不到這間學校。請從圖書館網站打開一篇 IEEE 論文，登入後把那一頁的網址貼到上面。") +
+                ? T(
+                    "這個網址看不出登入方式。請先從圖書館網站打開一篇 IEEE 論文，登入後再複製那一頁的網址。",
+                  )
+                : T(
+                    "清單裡找不到這間學校。請從圖書館網站打開一篇 IEEE 論文，登入後把那一頁的網址貼到上面。",
+                  )) +
           "</p>";
     };
     input.focus();
@@ -350,9 +357,21 @@ const School = (() => {
   }
   function search() {
     return (
-      '<p>IEEE 等出版社的論文，常常要用學校帳號登入才能看全文。設定一次後，按論文旁的「學校圖書館」，就會先帶你到學校的登入頁，再打開那篇論文。</p><label class="shelf-field">學校的英文名稱，或圖書館的網址<input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 Stanford University"></label><div class="school-results" aria-live="polite"></div><div class="school-other"><p>學校不用另外登入，或想在 IEEE 網站自己選學校，也可以：</p>' +
-      button("direct", "external-link", "直接到出版社網站") +
-      "</div><small>帳號和密碼只在學校或出版社的網頁輸入，這個網站看不到，也不會儲存。</small>"
+      "<p>" +
+      T(
+        "IEEE 等出版社的論文，常常要用學校帳號登入才能看全文。設定一次後，按論文旁的「學校圖書館」，就會先帶你到學校的登入頁，再打開那篇論文。",
+      ) +
+      '</p><label class="shelf-field">' +
+      T("學校的英文名稱，或圖書館的網址") +
+      '<input type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' +
+      T("例如 Stanford University") +
+      '"></label><div class="school-results" aria-live="polite"></div><div class="school-other"><p>' +
+      T("學校不用另外登入，或想在 IEEE 網站自己選學校，也可以：") +
+      "</p>" +
+      button("direct", "external-link", T("直接到出版社網站")) +
+      "</div><small>" +
+      T("帳號和密碼只在學校或出版社的網頁輸入，這個網站看不到，也不會儲存。") +
+      "</small>"
     );
   }
   function chosen(school, work) {
@@ -361,33 +380,43 @@ const School = (() => {
       '<div class="school-now">' +
       I("library") +
       "<div><strong>" +
-      (school.direct ? "直接到出版社網站" : E(school.name)) +
+      (school.direct ? T("直接到出版社網站") : E(school.name)) +
       "</strong><small>" +
       (school.direct
-        ? "在 IEEE 網站可以按「Institutional Sign In」（機構登入），再選學校。"
+        ? T(
+            "在 IEEE 網站可以按「Institutional Sign In」（機構登入），再選學校。",
+          )
         : E(hostOf(linkOf(school)))) +
       '</small></div></div><div class="school-actions">' +
       button(
         "open",
         "external-link",
-        work ? "打開這篇論文" : "打開一篇 IEEE 論文試試",
+        work ? T("打開這篇論文") : T("打開一篇 IEEE 論文試試"),
         "green",
       ) +
-      button("change", "search", "更換學校") +
-      button("remove", "x", "移除", "danger-text") +
+      button("change", "search", T("更換學校")) +
+      button("remove", "x", T("移除"), "danger-text") +
       "</div>" +
       (many
-        ? '<div class="school-other"><p>打不開登入頁嗎？這間學校有 ' +
-          school.links.length +
-          " 個連結，目前用第 " +
-          ((school.at || 0) + 1) +
-          " 個。</p>" +
-          button("next", "link-2", "改用另一個連結") +
+        ? '<div class="school-other"><p>' +
+          T(
+            "打不開登入頁嗎？這間學校有 {0} 個連結，目前用第 {1} 個。",
+            school.links.length,
+            (school.at || 0) + 1,
+          ) +
+          "</p>" +
+          button("next", "link-2", T("改用另一個連結")) +
           "</div>"
         : school.direct
           ? ""
-          : '<div class="school-other"><p>打不開登入頁嗎？請按「更換學校」，貼上你從圖書館網站打開 IEEE 論文後的網址。</p></div>') +
-      "<small>看到論文後，請先在出版社網站下載 PDF，再回到這裡按「匯入 PDF」。</small>"
+          : '<div class="school-other"><p>' +
+            T(
+              "打不開登入頁嗎？請按「更換學校」，貼上你從圖書館網站打開 IEEE 論文後的網址。",
+            ) +
+            "</p></div>") +
+      "<small>" +
+      T("看到論文後，請先在出版社網站下載 PDF，再回到這裡按「匯入 PDF」。") +
+      "</small>"
     );
   }
 
