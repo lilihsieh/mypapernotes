@@ -45,7 +45,7 @@ function disk(files = {}) {
     },
   };
 }
-const file = (day) => "Margin-自動備份-" + day + ".marginbackup";
+const file = (day) => "MyPaperNotes-自動備份-" + day + ".mypapernotes";
 const save = async (folder, files, text, day) => {
   let noted = files;
   try {
@@ -109,6 +109,20 @@ test("A failed backup keeps the previous one and leaves no broken file behind", 
   folder.full = false;
   ({ files } = await save(folder, files, "tuesday", "2026-12-22"));
   assert.deepEqual(folder.names(), [file("2026-12-21"), file("2026-12-22")]);
+});
+test("Backups from before the website got its new name are looked after like the others", async () => {
+  const old = (day) => "Margin-自動備份-" + day + ".marginbackup",
+    days = [21, 22, 23, 24, 25].map((n) => "2026-12-" + n),
+    folder = disk(Object.fromEntries(days.map((day) => [old(day), "before"])));
+  let files = days.map((day) => ({ day, name: old(day), sizes: [6] }));
+  ({ files } = await save(folder, files, "same day", "2026-12-25"));
+  assert.deepEqual(folder.names(), days.map(old));
+  assert.equal(await folder.at.get(old("2026-12-25")).text(), "same day");
+  await save(folder, files, "next day", "2026-12-26");
+  assert.deepEqual(
+    folder.names(),
+    [...days.slice(1).map(old), file("2026-12-26")].sort(),
+  );
 });
 test("After a crash the unfinished file is completed the same day, or cleared on a later one", async () => {
   for (const [next, left] of [

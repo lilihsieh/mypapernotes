@@ -1,4 +1,4 @@
-// Everything Margin sends to Google goes through here: one host, one model and a
+// Everything the website sends to Google goes through here: one host, one model and a
 // fixed set of actions. It runs in the reader's own tab on the website, and behind
 // /api/gemini in the Mac reader. No paper, raw key, prompt, response or upstream
 // error body is written to a log or database.

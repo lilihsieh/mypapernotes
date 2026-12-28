@@ -5,7 +5,72 @@ import { handle, origin } from "../scripts/local.mjs";
 const host = new URL(origin).host;
 const load = (path) =>
   handle(new Request(origin + path, { headers: { host } }));
-test("The place where Margin starts is stable and all offline resources are available", async () => {
+const folder = "https://reader.github.io/mypapernotes/public/",
+  before = "https://reader.github.io/margin/public/",
+  earlier = [
+    "margin-shell-988b36f51e811463",
+    "margin-shell-5f60f51a5f562783",
+    "margin-shell-276785bd2dd27caf",
+    "margin-shell-ec996482bb9719e0",
+  ],
+  last = earlier.at(-1);
+// The offline worker with a browser's storage, which all addresses of a website share.
+function worker(stored = {}, { html = 'id="shelfTitle"', pages = [] } = {}) {
+  const at = (file) => new URL(file.url ?? file, folder).href,
+    on = {},
+    all = new Map(
+      Object.entries(stored).map(([name, urls]) => [
+        name,
+        new Map(urls.map((url) => [url, new Response("file " + url)])),
+      ]),
+    ),
+    caches = {
+      keys: async () => [...all.keys()],
+      delete: async (name) => all.delete(name),
+      async open(name) {
+        if (!all.has(name)) all.set(name, new Map());
+        const files = all.get(name);
+        return {
+          put: async (file, reply) => void files.set(at(file), reply),
+          match: async (file) => files.get(at(file)),
+          delete: async (file) => files.delete(at(file)),
+          keys: async () => [...files.keys()].map((url) => ({ url })),
+        };
+      },
+    },
+    self = {
+      location: new URL("sw.js", folder),
+      addEventListener: (type, work) => (on[type] = work),
+      clients: {
+        claim: async () => {},
+        matchAll: async ({ includeUncontrolled }) =>
+          includeUncontrolled ? pages.map((url) => ({ url })) : [],
+      },
+    };
+  Function(
+    "self",
+    "caches",
+    "fetch",
+    "Request",
+    readFileSync("public/sw.js", "utf8"),
+  )(
+    self,
+    caches,
+    async ({ url }) => new Response(url === folder ? html : "file " + url),
+    class {
+      constructor(path) {
+        this.url = at(path);
+      }
+    },
+  );
+  const run = (type) => {
+    let done;
+    on[type]({ waitUntil: (work) => (done = work) });
+    return done;
+  };
+  return { all, on, run };
+}
+test("The place where the website starts is stable and all offline resources are available", async () => {
   const page = await load("/");
   const html = await page.text();
   assert.ok(html.includes('id="shelfTitle"'));
@@ -31,19 +96,22 @@ test("The place where Margin starts is stable and all offline resources are avai
   }
   assert.ok(
     !paths.some(
-      (x) => x.startsWith("/api/") || /\.(pdf|marginbackup)$/.test(x),
+      (x) =>
+        x.startsWith("/api/") || /\.(pdf|mypapernotes|marginbackup)$/.test(x),
     ),
   );
 });
-test("Margin starts and works offline from the subfolder that GitHub Pages serves", async () => {
-  const folder = "https://reader.github.io/margin/public/";
+test("The website starts and works offline from the subfolder that GitHub Pages serves", async () => {
   const at = (path) => new URL(path, folder).href;
   const inside = (path) => assert.ok(at(path).startsWith(folder), path);
   const entry = readFileSync("index.html", "utf8");
   const links = [...entry.matchAll(/(?:href="|url=)([^"]+)"/g)];
   assert.equal(links.length, 3);
   for (const [, link] of links)
-    assert.equal(new URL(link, "https://reader.github.io/margin/").href, folder);
+    assert.equal(
+      new URL(link, "https://reader.github.io/mypapernotes/").href,
+      folder,
+    );
   const html = readFileSync("public/index.html", "utf8");
   for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) inside(link);
   const manifest = JSON.parse(
@@ -53,35 +121,9 @@ test("Margin starts and works offline from the subfolder that GitHub Pages serve
   assert.equal(at(manifest.scope), folder);
   for (const { src } of manifest.icons) inside(src);
 
-  const on = {},
-    kept = new Map();
-  Function(
-    "self",
-    "caches",
-    "fetch",
-    "Request",
-    readFileSync("public/sw.js", "utf8"),
-  )(
-    {
-      location: new URL("sw.js", folder),
-      addEventListener: (type, run) => (on[type] = run),
-    },
-    {
-      open: async () => ({
-        put: async (path, res) => kept.set(at(path), res),
-        match: async (path) => kept.get(at(path)),
-      }),
-    },
-    async ({ url }) => new Response(url === folder ? html : "file " + url),
-    class {
-      constructor(path) {
-        this.url = at(path);
-      }
-    },
-  );
-  let installed;
-  on.install({ waitUntil: (work) => (installed = work) });
-  await installed;
+  const { all, on, run } = worker({}, { html });
+  await run("install");
+  const [kept] = all.values();
   for (const url of kept.keys()) inside(url);
   const open = (url) => {
     let reply;
@@ -97,6 +139,44 @@ test("Margin starts and works offline from the subfolder that GitHub Pages serve
     "file " + folder + "app.js",
   );
   assert.equal(open("https://reader.github.io/app.js"), undefined);
+});
+test("The former address leads to this one in the browsers that know it", async () => {
+  const { all, run } = worker({
+    [last]: [before, before + "app.js"],
+    "margin-shell-unknown": [before],
+    "mypapernotes-shell-older": [folder],
+    "somebody-else": ["https://reader.github.io/other/"],
+  });
+  await run("install");
+  // Whichever version is still there, it finds the way, also before this one is
+  // in charge.
+  for (const name of earlier) {
+    const page = await (await all.get(name).get(before)).text();
+    assert.ok(page.includes('location.replace("' + folder + '")'));
+  }
+  assert.ok(all.get(last).has(before + "app.js"));
+  await run("activate");
+  for (const name of earlier)
+    assert.deepEqual([...all.get(name).keys()], [before]);
+  assert.ok(!all.has("margin-shell-unknown"));
+  assert.ok(!all.has("mypapernotes-shell-older"));
+  assert.ok(all.has("somebody-else"));
+  assert.equal(all.size, earlier.length + 2);
+});
+test("A page that is still open at the former address keeps its files", async () => {
+  const { all, run } = worker(
+    { [last]: [before, before + "app.js"] },
+    { pages: [before] },
+  );
+  await run("install");
+  await run("activate");
+  assert.ok(all.get(last).has(before + "app.js"));
+});
+test("A new reader gets no leftovers of the former address", async () => {
+  const { all, run } = worker();
+  await run("install");
+  await run("activate");
+  assert.equal(all.size, 1);
 });
 test("The page carries the Mac reader's security policy, because GitHub Pages cannot send one", async () => {
   const mac = (await load("/")).headers.get("Content-Security-Policy");
@@ -120,6 +200,7 @@ test("The Mac reader only serves its own resources on the loopback address", asy
     "/README.md",
     "/lib/gemini.mjs",
     "/paper.pdf",
+    "/sample.mypapernotes",
     "/sample.marginbackup",
   ])
     assert.equal((await load(path)).status, 404);
@@ -179,10 +260,10 @@ test("Build refuses private documents in public before generating a new cache", 
   const { join, resolve } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const { spawnSync } = await import("node:child_process");
-  const cwd = mkdtempSync(join(tmpdir(), "margin-build-"));
+  const cwd = mkdtempSync(join(tmpdir(), "mypapernotes-build-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "public"));
-  const personal = join(cwd, "public", "test.marginbackup");
+  const personal = join(cwd, "public", "test.mypapernotes");
   writeFileSync(personal, "sample");
   const build = spawnSync(
     process.execPath,

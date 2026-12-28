@@ -65,7 +65,7 @@ const Shelf = (() => {
       download.innerHTML = I("download") + "下載先前另存的個人筆記";
       download.onclick = () => {
         const a = document.createElement("a");
-        a.download = "Margin-notes.txt";
+        a.download = "MyPaperNotes.txt";
         a.href = URL.createObjectURL(
           new Blob([data.unattached], { type: "text/plain;charset=utf-8" }),
         );

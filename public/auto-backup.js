@@ -1,5 +1,5 @@
 // Automatic backups, the way Word does it. Desktop Chrome and Edge let a website
-// write into a folder: a complete .marginbackup appears there shortly after
+// write into a folder: a complete backup file appears there shortly after
 // papers or notes change, and old ones are cleared away. Safari and Firefox do
 // not allow that, but a website may start a download. There, a complete backup
 // arrives in Downloads when the reader takes a break. The settings live in a
@@ -32,7 +32,7 @@ const AutoBackup = (() => {
     working = 0,
     drawing = 0,
     refocus = false;
-  // One backup at a time, also when Margin is open in several tabs.
+  // One backup at a time, also when the website is open in several tabs.
   const alone = (work) => navigator.locks.request("margin-auto-backup", work);
 
   const database = () =>
@@ -109,7 +109,10 @@ const AutoBackup = (() => {
   async function freeName(folder, day) {
     for (let n = 1; ; n++) {
       const name =
-        "Margin-自動備份-" + day + (n > 1 ? "-" + n : "") + ".marginbackup";
+        "MyPaperNotes-自動備份-" +
+        day +
+        (n > 1 ? "-" + n : "") +
+        ".mypapernotes";
       if ((await sizeOf(folder, name)) === null) return name;
     }
   }
@@ -196,11 +199,11 @@ const AutoBackup = (() => {
     else
       MarginBackup.download(
         blob,
-        "Margin-自動備份-" +
+        "MyPaperNotes-自動備份-" +
           today() +
           "-" +
           clock(new Date(), "") +
-          ".marginbackup",
+          ".mypapernotes",
       );
     await put({
       kept: change,
@@ -434,7 +437,7 @@ const AutoBackup = (() => {
       return [
         "選一個電腦資料夾。之後匯入論文、寫筆記或畫線，網站會自動把備份存進去，不用自己匯出。",
         button.choose(),
-        "請先在「文件」（Documents）裡新增一個資料夾，例如「Margin 備份」，再選它。瀏覽器不接受直接選「文件」、「桌面」或「下載項目」。選好後它會問能不能存檔，請允許。",
+        "請先在「文件」（Documents）裡新增一個資料夾，例如「論文備份」，再選它。瀏覽器不接受直接選「文件」、「桌面」或「下載項目」。選好後它會問能不能存檔，請允許。",
       ];
     let text,
       main = button.save();

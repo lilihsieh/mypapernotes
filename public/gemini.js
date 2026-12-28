@@ -6,9 +6,9 @@ const Gemini = (() => {
   const id = "margin.gemini.session.1";
   const direct = location.hostname !== "127.0.0.1";
   const errors = {
-    LOGIN: "請重新開啟 Margin，再連接 Gemini。",
+    LOGIN: "請重新開啟網站，再連接 Gemini。",
     INPUT: "請檢查輸入的文字或縮短選取範圍。",
-    ORIGIN: "請直接從 Margin 的原始網址開啟網站，再試一次。",
+    ORIGIN: "請直接從原始網址開啟網站，再試一次。",
     FREE: "請先確認專案是 Free tier，且沒有綁定帳單。",
     KEY_FORMAT:
       "請從 Google AI Studio 複製完整的 API Key，確認沒有省略號或星號。",
@@ -37,16 +37,16 @@ const Gemini = (() => {
     BLOCKED: "Gemini 沒有提供這次的回答，請核對原文。",
     FORMAT: "Gemini 未提供可核對的答案，原有資料已保留。",
     TRUNCATED: "回答未完整產生，請縮短段落或分開提問。",
-    BROWSER: "瀏覽器無法連上 Margin。請檢查網路，再用新分頁開啟網站。",
-    NETWORK: "Margin 未能連上 Google。請稍後重試，不必更換金鑰。",
+    BROWSER: "瀏覽器無法連上網站。請檢查網路，再用新分頁開啟。",
+    NETWORK: "網站未能連上 Google。請稍後重試，不必更換金鑰。",
     TIMEOUT: "Google 回應逾時，請稍後重試。",
-    REDIRECT: "Google 的回應要求轉址。Margin 已停止請求，沒有轉送金鑰。",
+    REDIRECT: "Google 的回應要求轉址。網站已停止請求，沒有轉送金鑰。",
     BUSY: "Gemini 服務目前忙碌，請稍後重試。原本的連線仍有效。",
     GOOGLE_SERVER: "Google 服務發生錯誤，請稍後再試。無須重新連接。",
     GOOGLE: "Google 未接受這次請求，請稍後再試。",
     RESPONSE: "Google 傳回的格式無法讀取，請稍後重試。",
-    SESSION: "Margin 未能建立加密連線。請重新整理網頁後再試。",
-    UPSTREAM: "Margin 未收到預期的回應。請重新整理後再連接。",
+    SESSION: "網站未能建立加密連線。請重新整理後再試。",
+    UPSTREAM: "網站未收到預期的回應。請重新整理後再連接。",
   };
   let auth = null,
     paused = false;
@@ -421,7 +421,7 @@ function settingsAI(pending = null) {
     I("sparkles") +
     " Gemini 3.1 Flash-Lite</b><span class=tag>" +
     (aiEnabled ? "已連接" : "Free tier") +
-    "</span></div>透過 Margin 將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
+    "</span></div>網站會將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
   const form = aiEnabled
     ? '<div class="row spread gem-links"><small>' +
       (Gemini.remembered()
@@ -444,7 +444,7 @@ function settingsAI(pending = null) {
       usage +
       "</div>" +
       '<label class="gem-input">Gemini API Key<input type=password maxlength="512" id="gemKey" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="貼上 Free tier 專案的金鑰"></label>' +
-      "<small>只使用未綁定帳單的免費專案。Margin 無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。</small>" +
+      "<small>只使用未綁定帳單的免費專案。網站無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。</small>" +
       '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。</span></label>' +
       (Gemini.direct
         ? '<label class="gem-check"><input id="rememberKey" type="checkbox" checked><span>在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。</span></label>'

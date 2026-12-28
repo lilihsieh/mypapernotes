@@ -577,7 +577,7 @@ function websiteTab(disk = browserStorage(), tab = browserStorage()) {
     () => assert.fail("the website has no /api/gemini"),
     tab,
     disk,
-    new URL("https://reader.github.io/margin/public/"),
+    new URL("https://reader.github.io/mypapernotes/public/"),
     import("../public/gemini-core.mjs"),
   );
 }

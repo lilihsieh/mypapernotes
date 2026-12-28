@@ -54,6 +54,9 @@ const Catalog = (() => {
       ? folder
       : { ...folder, paperIds };
   }
+  // The website was called Margin at first. The names under which the browser
+  // stores papers, notes and settings must stay as they are: with another name
+  // here, everything that readers have saved would seem to be gone.
   function open(current, blocked) {
     return new Promise((resolve, reject) => {
       const req = indexedDB.open("margin-reader", 3);

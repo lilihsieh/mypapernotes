@@ -123,13 +123,13 @@ if (
   reader.on("error", (e) => {
     console.error(
       e.code === "EADDRINUSE"
-        ? "此連接埠正在使用中。若已開啟 Margin，請回到原本的分頁。"
+        ? "此連接埠正在使用中。若已開啟 My Paper Notes，請回到原本的分頁。"
         : "無法啟動本機網站。",
     );
     process.exitCode = 1;
   });
   reader.listen(port, host, () => {
-    console.log("Margin 已啟動。使用瀏覽器開啟 " + origin + "/");
+    console.log("My Paper Notes 已啟動。使用瀏覽器開啟 " + origin + "/");
     console.log("閱讀期間可將此視窗縮小。按 Control + C 結束本機服務。");
     if (process.platform === "darwin" && process.argv.includes("--open"))
       execFile("/usr/bin/open", [origin + "/"], (err) => {

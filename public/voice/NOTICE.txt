@@ -1,4 +1,4 @@
-Margin optional offline speech worker
+Optional offline speech worker of My Paper Notes (formerly Margin)
 Copyright eSpeak NG contributors and the Echogarden project.
 Licensed under the GNU General Public License, version 3. See COPYING.txt.
 

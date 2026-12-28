@@ -6,6 +6,8 @@
 !.env.example
 
 # Private files and backups
+*.mypapernotes
+*.mypapernotes.*
 *.marginbackup
 *.marginbackup.*
 *.[Pp][Dd][Ff]

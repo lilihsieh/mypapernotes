@@ -119,11 +119,11 @@ async function startLibrary() {
     db = await Catalog.open(last === null ? null : Number(last), () => {
       clearTimeout(loading);
       work?.stop();
-      Shelf.message("請先關閉其他開著舊版 Margin 的分頁，論文會自動載入。");
+      Shelf.message("請先關閉其他開著舊版網站的分頁，論文會自動載入。");
     });
     db.onversionchange = () => {
       db.close();
-      toast("Margin 已更新，請重新整理這個分頁。");
+      toast("網站已更新，請重新整理這個分頁。");
     };
     if (last === "0") savePreference("current", "");
     await Shelf.refresh();
@@ -1997,7 +1997,7 @@ function exportNotes() {
     a = document.createElement("a");
   work.step("建立筆記檔案", 0.75);
   a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-  a.download = "Margin-notes.md";
+  a.download = "MyPaperNotes.md";
   a.click();
   work.done("筆記檔案已建立");
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);

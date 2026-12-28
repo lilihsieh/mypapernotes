@@ -75,7 +75,7 @@ const LibraryTools = (() => {
         I("upload") +
         '還原備份</button></div><small>還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。</small><p id="backupWarning" role="status"></p></section><section id="autoBackup"><h4>自動備份</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section><h4>儲存空間</h4><p id="storageStatus">正在檢查…</p><button class="shelf-outline" id="persistLibrary">要求持久化儲存</button><small>即使取得持久化儲存，仍建議定期備份。</small></section><section><h4>離線閱讀與安裝</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
         I("monitor") +
-        "安裝 Margin</button><small>離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。</small></section></div>",
+        "安裝 My Paper Notes</button><small>離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。</small></section></div>",
     );
     d.className = "shelf-dialog library-dialog";
     $("#backupLibrary").onclick = exportAll;
@@ -101,8 +101,8 @@ const LibraryTools = (() => {
       } else {
         d.close();
         modal(
-          "安裝 Margin",
-          "<p>Mac Safari：選擇「檔案」→「加入 Dock」。<br>Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 Margin」。<br>iPhone Safari：分享 → 加入主畫面。</p><p>若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。</p>",
+          "安裝 My Paper Notes",
+          "<p>Mac Safari：選擇「檔案」→「加入 Dock」。<br>Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 My Paper Notes」。<br>iPhone Safari：分享 → 加入主畫面。</p><p>若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。</p>",
         );
       }
     };
@@ -133,9 +133,9 @@ const LibraryTools = (() => {
       });
       MarginBackup.download(
         blob,
-        "Margin-Library-" +
+        "MyPaperNotes-Library-" +
           new Date().toISOString().slice(0, 10) +
-          ".marginbackup",
+          ".mypapernotes",
       );
       const missing = data.docs.filter(
         (p) => !(p.file instanceof Blob) || !p.file.size,

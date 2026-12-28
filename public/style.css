@@ -87,6 +87,21 @@ button.logo {
   color: var(--g);
   padding: 0;
 }
+.logo b {
+  font-weight: inherit;
+}
+/* The name takes two lines where the buttons and the title need the space. */
+@media (max-width: 900px) {
+  header .logo {
+    font-size: 20px;
+    line-height: 1;
+    letter-spacing: -0.05em;
+    text-align: left;
+  }
+  .logo b {
+    display: block;
+  }
+}
 .divider {
   height: 22px;
   width: 1px;
@@ -936,7 +951,7 @@ h2 .tag {
 }
 @media (max-width: 620px) {
   header .logo {
-    font-size: 22px;
+    font-size: 17px;
   }
   header .logo > svg {
     width: 25px;
@@ -993,9 +1008,6 @@ h2 .tag {
   }
 }
 @media (max-width: 390px) {
-  header .logo {
-    font-size: 20px;
-  }
   header .green {
     font-size: 12px;
     padding: 8px 6px;
