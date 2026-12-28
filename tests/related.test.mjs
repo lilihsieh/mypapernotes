@@ -211,8 +211,10 @@ test("A paper without a DOI is recognised by the title that is printed on it", a
         secret.repeat(200),
       { notes: [{ t: secret }] },
     ),
+    async () => ["Reading Papers With Notes in Print"],
   );
   assert.equal(work.id, "W1");
+  assert.ok(asked.some(({ url }) => url.hostname === "api.crossref.org"));
   for (const { url, options } of asked) {
     const sent = decodeURIComponent(url.href) + (options.body || "");
     assert.ok(!sent.includes(secret), "text after the title stays here");
@@ -224,7 +226,9 @@ test("A paper without a DOI is recognised by the title that is printed on it", a
 test("An everyday phrase is only taken for the title when an author follows it", async () => {
   const known = async (row, text, more) => {
     const { Related } = start({ "api.crossref.org": found(row) });
-    return (await Related.identify(paper(text, more)))?.id || "";
+    // The large letters only decide what is asked, not which answer is right.
+    const large = async () => ["Some Large Letters"];
+    return (await Related.identify(paper(text, more), large))?.id || "";
   };
   const row = ["Deep Reading", "10.1234/start"];
   assert.equal(
@@ -290,24 +294,38 @@ test("An everyday phrase is only taken for the title when an author follows it",
     (
       await chinese.Related.identify(
         paper("數位閱讀與筆記 王小明 1 摘要 本研究"),
+        async () => ["數位閱讀與筆記"],
       )
     )?.id,
     "W1",
   );
   assert.equal(
-    await chinese.Related.identify(paper("數位閱讀與筆記之比較 李大華 摘要")),
+    await chinese.Related.identify(
+      paper("數位閱讀與筆記之比較 李大華 摘要"),
+      async () => ["數位閱讀與筆記之比較"],
+    ),
     null,
   );
 });
+// A piece of text the way PDF.js finds it on a page.
+const put = (str, size, y, more = {}) => ({
+  str,
+  height: size,
+  transform: [size, 0, 0, size, 72, y],
+  ...more,
+});
+const end = { hasEOL: true };
+// Lines of ten point text, from this height downwards.
+const body = (text, y, size = 10) =>
+  text
+    .match(/.{1,60}(?:\s|$)/g)
+    .map((line, i) => put(line.trim(), size, y - i * 12, end));
+const prose =
+  "People read papers with a pen in their hand and write notes into the " +
+  "margins of the page. We asked students from two towns what they remember " +
+  "a week later, and compared them with those who only read the text.";
 test("The largest letters on page one are the title, wherever they stand", () => {
   const { Related } = start();
-  const put = (str, size, y, more = {}) => ({
-    str,
-    height: size,
-    transform: [size, 0, 0, size, 72, y],
-    ...more,
-  });
-  const end = { hasEOL: true };
   const page = [
     // The preprint stamp runs up the side in large letters.
     {
@@ -333,19 +351,104 @@ test("The largest letters on page one are the title, wherever they stand", () =>
     put("eople read papers with a pen in their hand", 10, 612, end),
     put("and write notes into the margins of the page.", 10, 600, end),
   ];
-  assert.deepEqual(Related.headlines(page), [
-    "READING PAPERS WITH NOTES",
-    "Ada Reader and Ben Writer",
-  ]);
+  assert.deepEqual(Related.headlines(page), ["READING PAPERS WITH NOTES"]);
   assert.deepEqual(
     Related.headlines([
       put("Journal of Something Large", 20, 760, end),
       put("Notes in the Margins 559", 16, 700, end),
+      ...body(prose, 600),
       put("12", 20, 30, end),
     ]),
     ["Journal of Something Large", "Notes in the Margins"],
   );
   assert.deepEqual(Related.headlines([]), []);
+});
+test("Text of the paper is never taken for its title, however large it is printed", () => {
+  const { Related } = start(),
+    heads = (...lines) => Related.headlines(lines.flat());
+  // Everything has one size: a scan with its text, or a plain draft.
+  assert.deepEqual(
+    heads(put("My Report", 12, 740, end), body(prose, 700, 12)),
+    [],
+  );
+  assert.deepEqual(heads(put("My Report About Tea", 12, 740, end)), []);
+  // The text is larger than the title, or a paragraph is larger than the rest.
+  assert.deepEqual(
+    heads(put("My Report About Tea", 14, 740, end), body(prose, 700, 18)),
+    [],
+  );
+  assert.deepEqual(heads(body(prose, 700, 14), body(prose, 500)), []);
+  const lead =
+    "This draft shows for the first time how students in two small towns " +
+    "take notes while they read long papers on a screen at home.";
+  assert.deepEqual(heads(body(lead, 700, 14), body(prose, 500)), []);
+  // One line in the middle of a sentence came out larger in a scan.
+  assert.deepEqual(
+    heads(body(prose, 700), put("their hand and write notes", 14, 500, end)),
+    [],
+  );
+  // Names are a little larger than the text. A title is clearly larger.
+  assert.deepEqual(
+    heads(
+      put("Reading Papers With Notes", 13, 740, end),
+      put("Ada Reader and Ben Writer", 12, 710, end),
+      body(prose, 600),
+    ),
+    ["Reading Papers With Notes"],
+  );
+  // Whatever stands below the abstract belongs to the text.
+  for (const [heading, size] of [
+    ["Abstract", 14],
+    ["A B S T R A C T", 14],
+    ["摘 要", 14],
+    ["Abstract—We read", 10],
+  ])
+    assert.deepEqual(
+      heads(
+        put("Reading Papers With Notes", 18, 740, end),
+        put(heading, size, 700, end),
+        body(prose, 680),
+        put("Secret Results in Large Letters", 16, 500, end),
+      ),
+      ["Reading Papers With Notes"],
+      heading,
+    );
+  assert.deepEqual(
+    heads(
+      put("Abstract Interpretation of Programs", 18, 740, end),
+      body(prose, 600),
+    ),
+    ["Abstract Interpretation of Programs"],
+  );
+  // A school, a chapter and an address are no titles.
+  for (const text of [
+    "國立臺灣大學電機資訊學院",
+    "碩士論文 教育研究所",
+    "Department of Reading and Writing",
+    "National Taiwan University",
+    "1. Introduction",
+    "ada@school.example Ada Reader",
+  ])
+    assert.deepEqual(
+      heads(put(text, 20, 740, end), body(prose, 600)),
+      [],
+      text,
+    );
+  assert.deepEqual(
+    heads(
+      put("國立臺灣大學教育研究所", 20, 760, end),
+      put("大學生使用數位筆記之研究", 18, 700, end),
+      body(prose, 500),
+    ),
+    ["大學生使用數位筆記之研究"],
+  );
+  assert.deepEqual(
+    heads(
+      put("Do Notes Help? A Study of Students in Two Towns", 18, 700, end),
+      body(prose, 500),
+    ),
+    ["Do Notes Help? A Study of Students in Two Towns"],
+  );
 });
 test("The printed title is asked for first, and only the title is sent", async () => {
   const { Related, asked } = start({ "api.crossref.org": found() });
@@ -397,14 +500,15 @@ test("The printed title is asked for first, and only the title is sent", async (
       .id,
     "W1",
   );
+  const noFile = async () => {
+    throw new Error("no file");
+  };
+  const named = { title: "Reading Papers With Notes" };
   assert.equal(
-    (
-      await other.Related.identify(paper(text), async () => {
-        throw new Error("no file");
-      })
-    ).id,
+    (await other.Related.identify(paper(text, named), noFile)).id,
     "W1",
   );
+  assert.equal(await other.Related.identify(paper(text), noFile), null);
 });
 test("One slow answer does not matter when the other one knows the paper", async () => {
   // Safari reports a request that took too long as "aborted".
@@ -415,8 +519,9 @@ test("One slow answer does not matter when the other one knows the paper", async
       ),
     );
   const text =
-    "Reading Papers With Notes Ada Reader Ben Writer Eve Other " +
-    "University of Notes, Department of Margins, Town. ".repeat(4);
+      "Reading Papers With Notes Ada Reader Ben Writer Eve Other " +
+      "University of Notes, Department of Margins, Town. ".repeat(4),
+    large = async () => ["Journal of Large Letters", "Papers and Notes"];
   let turn = 0;
   const { Related } = start({
     "api.crossref.org": (...question) =>
@@ -424,12 +529,12 @@ test("One slow answer does not matter when the other one knows the paper", async
         ? found(["Reading Papers With Notes", "10.1234/start"])()
         : silent(...question),
   });
-  assert.equal((await Related.identify(paper(text))).id, "W1");
+  assert.equal((await Related.identify(paper(text), large)).id, "W1");
   const slow = start({ "api.crossref.org": silent }).Related;
   slow.pace.timeout = 20;
   // Such a timer alone does not keep the test running.
   const awake = setTimeout(() => {}, 5000);
-  await assert.rejects(slow.identify(paper(text)), { code: "down" });
+  await assert.rejects(slow.identify(paper(text), large), { code: "down" });
   clearTimeout(awake);
 });
 test("With several known papers on the page, the one at the top is meant", async () => {
@@ -439,15 +544,49 @@ test("With several known papers on the page, the one at the top is meant", async
       "References: Notes in the Margins of Books. doi.org/10.1234/margins";
   assert.equal((await Related.identify(paper(text))).id, "W1");
 });
-test("Only the beginning of the first page is ever sent", async () => {
+test("Without a DOI or a clear title nothing leaves the device, and the reader is asked", async () => {
   const { Related, asked } = start({ "api.crossref.org": found() });
-  const text = Array.from({ length: 400 }, (_, i) => "word" + i).join(" ");
-  assert.equal(await Related.identify(paper(text)), null);
-  const pieces = asked.map(({ url }) =>
-    url.searchParams.get("query.bibliographic"),
+  const secret = "PRIVATE finding about tea in schools. ".repeat(40);
+  for (const [text, guess] of [
+    // A short title, no heading above the text, only the text, and a scan.
+    ["My Report Abstract " + secret, "My Report"],
+    ["My Report 摘 要 " + secret, "My Report"],
+    ["Abstract " + secret, "scan0042"],
+    ["", "scan0042"],
+  ]) {
+    assert.equal(await Related.identify(paper(text)), null);
+    assert.equal(Related.clues(paper(text)).guess, guess);
+  }
+  assert.equal(await Related.identify(paper(secret)), null);
+  // Not even when a program took the first paragraph for the title.
+  const draft = { title: secret.slice(0, 180).trim() };
+  assert.equal(await Related.identify(paper(secret, draft)), null);
+  assert.equal(
+    await Related.identify(paper(secret), async () => [secret, draft.title]),
+    null,
   );
-  assert.ok(pieces.length > 0 && pieces.every((p) => p.length <= 220));
-  assert.ok(pieces.every((p) => text.startsWith(p)));
+  assert.deepEqual(asked, []);
+  // The name in the file can belong to the computer, not to the paper.
+  for (const [author, sent] of [
+    ["Lili at Home", "Reading of Tea Leaves"],
+    ["Ada Reader, Ben Writer", "Reading of Tea Leaves Ada Reader"],
+  ]) {
+    asked.length = 0;
+    await Related.identify(
+      paper("Reading of Tea Leaves Ada Reader Abstract " + secret, {
+        title: "Reading of Tea Leaves",
+        author,
+      }),
+    );
+    assert.deepEqual(
+      asked.map(
+        ({ url }) =>
+          url.searchParams.get("query.bibliographic") ??
+          url.searchParams.get("filter"),
+      ),
+      ["title.search:reading of tea leaves", sent],
+    );
+  }
 });
 test("A printed DOI is enough, even when a line break splits it, but not the DOI of a cited paper", async () => {
   const { Related, asked } = start();
@@ -585,6 +724,187 @@ test("An empty answer from the fallback is not shown as the truth", async () => 
   await assert.rejects(Related.citations([known]), { code: "limit" });
   const uncited = { ...known, cites: 0 };
   assert.equal((await Related.citations([uncited])).works.length, 0);
+});
+test("Similar papers that a database could not name are not reported as none", async () => {
+  const only = { id: "", s2: "x1", doi: "", refs: [], cites: 3, title: "New" },
+    some = {
+      recommendedPapers: [
+        { paperId: "a", title: "One Companion Study", year: 2020 },
+      ],
+    };
+  const similar = (answers, seed = only) => {
+    const { Related } = start(answers);
+    return Related.similar([seed]);
+  };
+  // The paper is only known to Semantic Scholar, which does not answer.
+  const wait = () => reply({}, 429, { "retry-after": "100" });
+  await assert.rejects(
+    similar({ "api.semanticscholar.org": wait }),
+    (error) => {
+      assert.equal(error.code, "limit");
+      assert.match(error.message, /大約 2 分鐘後恢復/);
+      return true;
+    },
+  );
+  const gone = async () => {
+    throw new TypeError("Load failed");
+  };
+  await assert.rejects(similar({ "api.semanticscholar.org": gone }), {
+    code: "network",
+  });
+  // A true answer without papers stays one.
+  const none = await similar({
+    "api.semanticscholar.org": () => reply({ recommendedPapers: [] }),
+  });
+  assert.deepEqual([none.works, none.gap], [[], false]);
+  const found = await similar({ "api.semanticscholar.org": () => reply(some) });
+  assert.deepEqual([found.works.length, found.gap], [1, false]);
+  // One of two databases answers: its papers are shown, and so is the gap.
+  const seed = {
+    ...only,
+    id: "W1",
+    doi: "10.1234/start",
+    refs: ["W10", "W11"],
+  };
+  const half = await similar(
+    {
+      "api.openalex.org": usedUp,
+      "api.semanticscholar.org": () => reply(some),
+    },
+    seed,
+  );
+  assert.deepEqual([half.works.length, half.gap], [1, true]);
+  const few = await similar(
+    { "api.semanticscholar.org": wait },
+    { ...only, id: "W22", refs: ["W1", "W21", "W12"] },
+  );
+  assert.deepEqual([few.works.length, few.gap], [2, true]);
+  // The other one finding nothing does not hide the failure of the first.
+  await assert.rejects(
+    similar(
+      {
+        "api.openalex.org": usedUp,
+        "api.semanticscholar.org": () => reply({ recommendedPapers: [] }),
+      },
+      seed,
+    ),
+    { code: "limit" },
+  );
+});
+test("A search or a DOI without an answer is not reported as unknown either", async () => {
+  const { Related } = start({
+    "api.openalex.org": usedUp,
+    "api.semanticscholar.org": (url) =>
+      url.pathname.endsWith("/search") ? reply({ data: [] }) : reply({}, 404),
+  });
+  await assert.rejects(Related.search("notes"), { code: "limit" });
+  await assert.rejects(Related.one("doi:10.1234/start"), { code: "limit" });
+  // OpenAlex does not have it, and nobody knows about the other one.
+  const quiet = start({
+    "api.semanticscholar.org": () => reply({}, 500),
+  }).Related;
+  await assert.rejects(quiet.one("doi:10.1234/unknown"), { code: "down" });
+  // The title can still tell which paper it is. If not, the silence is told.
+  const printed = "Reading Papers With Notes Ada Reader doi.org/10.1234/lost";
+  for (const rows of [[["Reading Papers With Notes", "10.1234/start"]], []]) {
+    const { Related } = start({
+        "api.semanticscholar.org": () => reply({}, 500),
+        "api.crossref.org": found(...rows),
+      }),
+      heads = async () => ["Reading Papers With Notes in Print"],
+      work = Related.identify(paper(printed, { title: "Tea" }), heads);
+    if (rows.length) assert.equal((await work).id, "W1");
+    else await assert.rejects(work, { code: "down" });
+  }
+});
+test("Lists from Semantic Scholar are in order as a whole, by date or by citations", async () => {
+  const asked = [];
+  // A thousand and twenty works, in no useful order.
+  const all = Array.from({ length: 1020 }, (_, n) => {
+    const year = 1990 + ((n * 7) % 36);
+    return {
+      paperId: "p" + n,
+      title: "Work number " + n,
+      year,
+      publicationDate: year + "-0" + (1 + (n % 9)) + "-01",
+      citationCount: (n * 13) % 997,
+      authors: [{ name: "Ada Writer" + n }],
+    };
+  });
+  const list = (rows) => (url) => {
+    asked.push(url);
+    const at = Number(url.searchParams.get("offset")),
+      limit = Number(url.searchParams.get("limit")),
+      part = rows.slice(at, at + limit),
+      kind = url.pathname.endsWith("references") ? "citedPaper" : "citingPaper";
+    return reply({
+      offset: at,
+      ...(at + limit < rows.length && { next: at + limit }),
+      data: part.map((row) => ({ [kind]: row })),
+    });
+  };
+  const alone = { id: "", s2: "x1", doi: "", refs: [], cites: 9, title: "New" },
+    both = { ...alone, id: "W1", doi: "10.1234/start", refs: ["W10"] };
+  const falling = (values) =>
+    assert.deepEqual(
+      values,
+      [...values].sort((a, b) => b - a),
+    );
+  // Asked directly, and as the stand-in for OpenAlex.
+  for (const [seed, more] of [
+    [alone, {}],
+    [both, { "api.openalex.org": usedUp }],
+  ])
+    for (const kind of ["references", "citations"]) {
+      const { Related } = start({
+        ...more,
+        "api.semanticscholar.org": list(all.slice(0, 120)),
+      });
+      asked.length = 0;
+      for (const [newest, value] of [
+        [true, (w) => w.when],
+        [false, (w) => w.cites],
+      ]) {
+        const pages = [];
+        let page = 1;
+        while (page) {
+          const got = await Related[kind]([seed], page, newest);
+          assert.equal(got.total, 120);
+          assert.equal(got.within, undefined);
+          pages.push(got.works);
+          page = got.more;
+        }
+        assert.deepEqual(
+          pages.map((works) => works.length),
+          [50, 50, 20],
+        );
+        falling(pages.flat().map(value));
+      }
+      assert.equal(asked.length, 1, "one question is enough for every page");
+    }
+  // The two works of the review: the newer one is first when asked for.
+  const two = [
+    { paperId: "o", title: "Older work", year: 2000, citationCount: 20 },
+    { paperId: "n", title: "Newer work", year: 2025, citationCount: 1 },
+  ];
+  const { Related } = start({ "api.semanticscholar.org": list(two) }),
+    years = async (newest) =>
+      (await Related.citations([alone], 1, newest)).works.map((w) => w.year);
+  assert.deepEqual(await years(true), [2025, 2000]);
+  assert.deepEqual(await years(false), [2000, 2025]);
+  // A longer list comes in parts, and the reader is told so.
+  const long = start({ "api.semanticscholar.org": list(all) }).Related,
+    first = await long.citations([alone], 1, true),
+    last = await long.citations([alone], 21, true);
+  assert.deepEqual([first.within, first.total, first.more], [1000, 0, 2]);
+  assert.deepEqual([last.works.length, last.more], [20, 0]);
+  const pages = [];
+  for (let page = 1; page;) {
+    const got = await long.citations([alone], page, true);
+    pages.push(...got.works.map((w) => w.s2));
+    page = got.more;
+  }
+  assert.equal(new Set(pages).size, 1020, "every work is shown once");
 });
 test("The reader learns why nothing was found, and a missing paper is not an error", async () => {
   const code = (answers) => {

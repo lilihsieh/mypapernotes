@@ -69,11 +69,14 @@ const Annotations = (() => {
       if (r) {
         if (block) r.block = block;
         const previous = spans.at(-1);
+        // Publication details stand at the end of the article, but earlier in
+        // the text of their page. Only what follows can be joined.
         if (
           previous &&
           previous.i === i &&
           previous.layer === layer &&
           previous.block === block &&
+          previous.e <= r.s &&
           /^\s*$/.test(text.slice(previous.e, r.s))
         ) {
           previous.e = r.e;
@@ -132,6 +135,18 @@ const Annotations = (() => {
       }
     }
     return { changed, ambiguous };
+  }
+  // The text of a page was replaced. Marks go along with their words when there
+  // is only one place for them. The reader can choose the place of the others.
+  function follow(paper, i) {
+    const moved = (r) => {
+      if (r.i !== i || r.layer !== 1 || valid(paper, r)) return r;
+      const places = occurrences(paper, i, r.t).filter((p) => p.layer === 1);
+      return places.length === 1 ? { ...r, ...places[0] } : r;
+    };
+    for (const rows of [paper.marks, paper.notes, paper.formats || []])
+      for (const row of rows)
+        if (row.ranges) row.ranges = row.ranges.map(moved);
   }
   function apply(paper, ranges, shade) {
     if (!ranges?.length || !ranges.every((r) => valid(paper, r))) return false;
@@ -216,8 +231,12 @@ const Annotations = (() => {
     paper.formats = rows;
     return true;
   }
-  function links(paper, i, layer, includeMuted = false, block = undefined) {
-    const out = [];
+  // Everything that is marked, sorted by page, layer and paragraph. An article
+  // has thousands of pieces, and looking through all marks for each of them
+  // would take long. The result is only good until something is changed.
+  function places(paper, includeMuted = false) {
+    const found = new Map(),
+      nameOf = (i, layer, block) => [i, layer, block ?? ""].join(" ");
     for (const [rows, type] of [
       [paper.marks, "m"],
       [paper.notes, "n"],
@@ -226,18 +245,19 @@ const Annotations = (() => {
       rows.forEach((row, index) => {
         if (row.muted && !includeMuted) return;
         for (const r of row.ranges || []) {
-          if (
-            r.i === i &&
-            r.layer === layer &&
-            r.block === block &&
-            valid(paper, r)
-          )
-            out.push({ ...r, code: type + index, row, note: type === "n" });
+          if (!valid(paper, r)) continue;
+          const name = nameOf(r.i, r.layer, r.block);
+          if (!found.has(name)) found.set(name, []);
+          found
+            .get(name)
+            .push({ ...r, code: type + index, row, note: type === "n" });
         }
       });
     }
-    return out;
+    return (i, layer, block) => found.get(nameOf(i, layer, block)) || [];
   }
+  const links = (paper, i, layer, includeMuted, block) =>
+    places(paper, includeMuted)(i, layer, block);
   // Split at every boundary. Even partially overlapping notes retain their own anchors.
   function paint(text, items, escape) {
     return (s, e) => {
@@ -298,10 +318,12 @@ const Annotations = (() => {
     overlaps,
     occurrences,
     migrate,
+    follow,
     apply,
     erase,
     styled,
     toggleFormat,
+    places,
     links,
     paint,
   };

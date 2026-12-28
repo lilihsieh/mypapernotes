@@ -7,7 +7,8 @@ const Notebook = (() => {
     lastDraft,
     anchor;
   const edits = new Map(),
-    fields = new Map();
+    fields = new Map(),
+    saving = new WeakSet();
   const storageKey = (id) => "margin.noteDrafts." + id;
   function forget(id) {
     try {
@@ -28,8 +29,12 @@ const Notebook = (() => {
     try {
       const state = JSON.parse(sessionStorage.getItem(storageKey(doc.id)));
       if (!state) return;
-      memo = state.memo;
-      pending = state.pending;
+      // A page can close right after its note was stored. That is no draft then.
+      const stored = ({ value, ranges }) => doc.notes.some((note) =>
+        note.t === value?.trim() &&
+        (ranges ? Annotations.same(note.ranges, ranges) : !note.ranges));
+      memo = stored(state.memo) ? {} : state.memo;
+      pending = state.pending.filter((draft) => !stored(draft));
       top = state.top;
       for (const { index, original, draft } of state.edits) {
         const note = doc.notes[index];
@@ -89,6 +94,7 @@ const Notebook = (() => {
     input.value = draft.value || "";
     if (draft.start != null) input.setSelectionRange(draft.start, draft.end);
     input.scrollTop = draft.scroll || 0;
+    input.readOnly = saving.has(draft);
     input.onfocus = () => {
       lastDraft = draft;
     };
@@ -248,45 +254,60 @@ const Notebook = (() => {
       button.setAttribute("aria-pressed", k === n),
     );
   }
-  function discard(i) {
+  function cancel(i) {
     if (i < 0) pending.splice(-i - 1, 1);
     else edits.delete(doc.notes[i]);
-  }
-  function cancel(i) {
-    discard(i);
     refreshNotes();
   }
-  function finish(i) {
-    const draft = i === undefined ? memo : draftAt(i),
+  // The draft stays until the note is stored. When that fails, the reader still
+  // has the text in front of them, and saving again does not make a second note.
+  async function finish(i) {
+    const paper = doc,
+      draft = i === undefined ? memo : draftAt(i),
       input = i === undefined ? $("#memo") : $("#note-edit-" + i),
       t = input.value.trim();
     if (!t) return focus(input);
-    const note = doc.notes[i];
-    if (note) {
-      note.t = t;
-      if (draft.color) Annotations.apply(doc, note.ranges, draft.color);
-    } else if (draft.ranges) {
-      const { ranges, color } = draft;
-      if (!ranges.every((r) => Annotations.valid(doc, r)))
-        return toast(T("文字已變動，請重新選取。"));
-      doc.notes.unshift({
-        t,
-        quote: Annotations.quote(ranges),
-        i: ranges[0].i,
-        ranges,
-        color,
+    if (saving.has(draft)) return;
+    const note = paper.notes[i],
+      { ranges, color } = draft;
+    if (ranges && !ranges.every((r) => Annotations.valid(paper, r)))
+      return toast(T("文字已變動，請重新選取。"));
+    const added = ranges
+      ? { t, quote: Annotations.quote(ranges), i: ranges[0].i, ranges, color }
+      : { t, i: draft.i ?? page };
+    draft.value = input.value;
+    saving.add(draft);
+    input.readOnly = true;
+    clearSelection();
+    try {
+      await Keeper.change(paper, (target) => {
+        const row = note && target.notes[paper.notes.indexOf(note)];
+        if (row) row.t = t;
+        else target.notes.unshift({ ...added });
+        if (color) Annotations.apply(target, ranges || row?.ranges, color);
       });
-      Annotations.apply(doc, ranges, color);
-    } else doc.notes.unshift({ t, i: draft.i ?? page });
-    if (i === undefined) memo = {};
-    else discard(i);
-    inkChanged();
-    if (!note) $("#side").scrollTop = 0;
-    toast(draft.ranges ? T("已儲存筆記並標記選取文字") : T("已儲存筆記"));
+    } catch (error) {
+      return toast(T("筆記還沒存好，內容留在編輯框裡。") + " " + error.message);
+    } finally {
+      saving.delete(draft);
+      for (const [box, other] of fields)
+        if (other === draft) box.readOnly = false;
+    }
+    if (paper === doc) {
+      if (draft === memo) memo = {};
+      pending = pending.filter((other) => other !== draft);
+      if (edits.get(note) === draft) edits.delete(note);
+      refreshInk();
+      refreshNotes();
+      if (!note && tab === 1) $("#side").scrollTop = 0;
+    }
+    toast(ranges ? T("已儲存筆記並標記選取文字") : T("已儲存筆記"));
   }
   return {
     open, stash, forget, capture, restore, html, suggest, detach, clearSuggestion,
     edit, shade, cancel, finish,
+    // An open editor belongs to this entry, so it must not be replaced.
+    holds: (note) => edits.has(note),
     linkedDrafts: () => memo.value ? [memo, ...pending] : pending,
   };
 })();

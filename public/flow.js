@@ -42,9 +42,13 @@ const ReadingFlow = (() => {
       const t = part[1],
         layout = paper.layouts?.[i],
         rows = [];
-      const start = layout?.start ?? 0,
-        end = layout?.end ?? t.length;
-      const extras = layout?.publication || [];
+      // These numbers become the names of paragraphs, which buttons refer to.
+      const whole = (n, other) => (Number.isInteger(n) ? n : other),
+        start = whole(layout?.start, 0),
+        end = whole(layout?.end, t.length),
+        extras = (layout?.publication || []).filter(
+          (r) => Number.isInteger(r.s) && Number.isInteger(r.e),
+        );
       for (const part of extras) {
         const s = Math.max(start, part.s),
           e = Math.min(end, part.e);
@@ -78,7 +82,7 @@ const ReadingFlow = (() => {
       };
       const breaks = [
         ...new Set([
-          ...(layout?.breaks || []),
+          ...(layout?.breaks || []).filter(Number.isInteger),
           ...[...t.matchAll(/\n\s*\n/g)].map((m) => m.index + m[0].length),
         ]),
       ].sort((a, b) => a - b);

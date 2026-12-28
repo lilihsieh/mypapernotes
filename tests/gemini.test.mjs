@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
 import { handle, origin as mac } from "../scripts/local.mjs";
 import { load } from "./language.mjs";
+import { clientSource, patient } from "./client.mjs";
 
 const secret = "12".repeat(32),
   key = "fixture_user_input_123456789";
@@ -239,11 +240,9 @@ test("The reader sends one research-card call, omits other data, validates evide
     "fetch",
     "sessionStorage",
     "localStorage",
-    readFileSync("public/evidence.js", "utf8") +
-      "\n" +
-      readFileSync("public/gemini.js", "utf8") +
-      "\nreturn Gemini",
-  )(relay, storage, storage);
+    "setTimeout",
+    clientSource,
+  )(relay, storage, storage, patient);
   const signal = new AbortController().signal;
   await client.connect(key, true, signal);
   assert.ok(client.active());
@@ -363,7 +362,7 @@ test("The connection form rejects masked keys locally, handles login redirects a
   const client = Function(
     "fetch",
     "sessionStorage",
-    readFileSync("public/gemini.js", "utf8") + "\nreturn Gemini",
+    clientSource,
   )(async (path, opts) => {
     calls++;
     assert.equal(JSON.parse(opts.body).key, key);
@@ -487,11 +486,8 @@ function sampleClient(relay) {
     "fetch",
     "sessionStorage",
     "setTimeout",
-    readFileSync("public/evidence.js", "utf8") +
-      "\n" +
-      readFileSync("public/gemini.js", "utf8") +
-      "\nreturn Gemini",
-  )(relay, null, (fn) => setTimeout(fn, 0));
+    clientSource,
+  )(relay, null, (fn, ms) => (ms < 5000 ? setTimeout(fn, 0) : 0));
 }
 const paperCase = {
   id: 8,
@@ -559,37 +555,52 @@ test("The research client recovers when the retry succeeds and reports real fiel
 });
 
 // The website has no server, so the reader runs the shared module in its own tab.
-// Each call opens a new tab. Tabs of one browser share the same "disk".
+// Each call opens a new tab. Tabs of one browser share the same "disk", and learn
+// what the others store there.
 function browserStorage() {
-  const kept = new Map();
+  const kept = new Map(),
+    tabs = new Set(),
+    tell = (key) => tabs.forEach((hear) => hear({ key }));
   return {
     kept,
+    tabs,
     getItem: (k) => kept.get(k) ?? null,
-    setItem: (k, v) => kept.set(k, v),
-    removeItem: (k) => kept.delete(k),
+    setItem: (k, v) => (kept.set(k, String(v)), tell(k)),
+    removeItem: (k) => kept.delete(k) && tell(k),
   };
 }
-function websiteTab(disk = browserStorage(), tab = browserStorage()) {
-  return Function(
+function websiteTab(
+  disk = browserStorage(),
+  tab = browserStorage(),
+  {
+    core = import("../public/gemini-core.mjs"),
+    sleep = patient,
+    awake = true,
+  } = {},
+) {
+  const heard = {};
+  const client = Function(
     "fetch",
     "sessionStorage",
     "localStorage",
     "location",
     "core",
-    readFileSync("public/evidence.js", "utf8") +
-      "\n" +
-      readFileSync("public/gemini.js", "utf8").replace(
-        'import("./gemini-core.mjs")',
-        "core",
-      ) +
-      "\nreturn Gemini",
+    "setTimeout",
+    "globalThis",
+    clientSource.replace('import("./gemini-core.mjs")', "core"),
   )(
     () => assert.fail("the website has no /api/gemini"),
     tab,
     disk,
     new URL("https://reader.github.io/mypapernotes/public/"),
-    import("../public/gemini-core.mjs"),
+    core,
+    sleep,
+    { addEventListener: (name, fn) => (heard[name] = fn) },
   );
+  // A tab does not hear what it stored itself.
+  if (awake)
+    disk.tabs.add((event) => queueMicrotask(() => heard.storage(event)));
+  return Object.assign(client, { heard, tab });
 }
 const passage = { i: 0, s: 0, t: "We recruited 24 participants." };
 test("On the website the tab connects, answers and translates by calling Google itself", async (t) => {
@@ -609,7 +620,7 @@ test("On the website the tab connects, answers and translates by calling Google 
   });
   const client = websiteTab();
   const signal = new AbortController().signal;
-  await client.connect(key, true, signal);
+  assert.equal(await client.connect(key, true, signal), false);
   const reply = await client.respond(
     "ask",
     { question: "幾位受試者？" },
@@ -628,6 +639,46 @@ test("On the website the tab connects, answers and translates by calling Google 
     "POST " + endpoint + ":generateContent",
     "POST " + endpoint + ":streamGenerateContent?alt=sse",
   ]);
+});
+test("Passages of any length are sent in pieces that the service accepts, each with its place", async (t) => {
+  let passages;
+  t.mock.method(globalThis, "fetch", async (link, opt) => {
+    if (opt.method === "GET") return verify(link, opt);
+    const { contents } = JSON.parse(opt.body);
+    ({ passages } = JSON.parse(contents[0].parts[0].text));
+    const last = passages.length - 1;
+    return result({ text: "Answer", sources: [0, last] });
+  });
+  const client = websiteTab(),
+    { signal } = new AbortController();
+  await client.connect(key, true, signal);
+  const page = "Readers blinked less. They also moved their eyes less. ".repeat(
+      300,
+    ),
+    // No sentence ends here, and one character takes two places.
+    signs = "a" + "👁".repeat(3000);
+  for (const [text, i, s, length, pieces] of [
+    [page, 0, 0, 2200, 1],
+    [page, 0, 0, 2201, 2],
+    [page, 3, 56, 9000, 5],
+    [signs, 1, 0, 5001, 3],
+  ]) {
+    const long = { i, s, t: text.slice(s, s + length).trimEnd() },
+      { refs } = await client.respond(
+        "ask",
+        { question: "那後來呢？" },
+        [passage, long],
+        signal,
+      );
+    assert.equal(passages.length, 1 + pieces, String(length));
+    assert.ok(passages.every((p) => p.text.length <= 2200));
+    assert.ok(passages.every((p) => p.text.isWellFormed()));
+    const words = (parts) => parts.join("").replace(/\s/g, "");
+    assert.equal(words(passages.slice(1).map((p) => p.text)), words([long.t]));
+    const place = refs.at(-1);
+    assert.equal(place.i, i);
+    assert.equal(text.slice(place.s, place.s + place.t.length), place.t);
+  }
 });
 test("A remembered key stays connected in later visits, until the reader disconnects", async (t) => {
   t.mock.method(globalThis, "fetch", async (link, opt) => {
@@ -662,7 +713,7 @@ test("A remembered key stays connected in later visits, until the reader disconn
   );
 
   later.forget();
-  assert.equal(disk.kept.size, 0);
+  assert.ok(![...disk.kept.values()].join().includes(key));
   assert.ok(!websiteTab(disk).active());
 });
 test("On the website a rejected key is not kept, and stopping a request is not reported as a timeout", async (t) => {
@@ -694,6 +745,290 @@ test("On the website a rejected key is not kept, and stopping a request is not r
     { name: "AbortError" },
   );
   assert.ok(client.active());
+});
+
+// Google accepts every key here, and notes with which one it was asked.
+function openGoogle(t, answer = () => result({ text: "24 位", sources: [0] })) {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (link, opt) => {
+    if (opt.method === "GET") return Response.json({ name: model });
+    asked.push(opt.headers["x-goog-api-key"]);
+    return answer(link, opt);
+  });
+  return asked;
+}
+const still = new AbortController().signal;
+const question = ["ask", { question: "幾位受試者？" }, [passage], still];
+const holds = (store, text) => [...store.kept.values()].join().includes(text);
+const soon = () => new Promise((done) => setImmediate(done));
+test("Disconnecting in one tab counts for every tab, also for a key that is not remembered", async (t) => {
+  const asked = openGoogle(t),
+    disk = browserStorage();
+  const here = websiteTab(disk);
+  assert.equal(await here.connect(key, true, still, true), true);
+  // One of them sleeps in the background and hears nothing.
+  const other = websiteTab(disk),
+    asleep = websiteTab(disk, undefined, { awake: false });
+  assert.ok(other.active() && asleep.active());
+  here.forget();
+  for (const tab of [here, other, asleep, websiteTab(disk)]) {
+    assert.ok(!tab.active());
+    await assert.rejects(tab.respond(...question), { code: "EXPIRED" });
+  }
+  assert.deepEqual(asked, []);
+  assert.ok(!holds(disk, key));
+  // Browsers copy the store of a tab when the reader duplicates it.
+  await here.connect(key, true, still, false);
+  const copy = browserStorage();
+  for (const [name, text] of here.tab.kept) copy.kept.set(name, text);
+  const twin = websiteTab(disk, copy);
+  assert.ok(twin.active() && holds(copy, key));
+  twin.forget();
+  assert.ok(!here.active());
+  assert.ok(!holds(here.tab, key) && !holds(copy, key));
+  // Connecting again works, and the other tabs follow when it is remembered.
+  await here.connect(key, true, still, true);
+  assert.ok(here.active() && twin.active() && asleep.active());
+  // The other tab was connected with the same key, but only for some hours.
+  const hours = websiteTab(disk, undefined, { awake: false });
+  await hours.connect(key, true, still, false);
+  assert.ok(!hours.remembered());
+  here.forget();
+  await here.connect(key, true, still, true);
+  assert.ok(hours.active() && hours.remembered());
+  assert.ok(!holds(hours.tab, key));
+});
+test("Running work stops when another tab disconnects, and goes on with the key that is chosen there", async (t) => {
+  const next = "another_fixture_key_987654321";
+  const waiting = (_, { signal }) =>
+    new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  let answer = waiting;
+  const asked = openGoogle(t, (...args) => answer(...args)),
+    disk = browserStorage(),
+    here = websiteTab(disk);
+  await here.connect(key, true, still, true);
+  const other = websiteTab(disk);
+  let told = 0;
+  other.watch(() => told++);
+  await soon();
+  assert.equal(told, 0, "the page is still loading");
+  const job = assert.rejects(other.respond(...question), { code: "ENDED" });
+  await soon();
+  assert.deepEqual(asked, [key]);
+  here.forget();
+  await job;
+  await soon();
+  assert.equal(told, 1);
+  assert.ok(!other.active());
+  await here.connect(next, true, still, true);
+  await soon();
+  assert.equal(told, 2);
+  answer = () => result({ text: "24 位", sources: [0] });
+  assert.equal((await other.respond(...question)).text, "24 位");
+  assert.deepEqual(asked, [key, next]);
+  // Safari may stop a request without passing the reason on.
+  answer = (_, { signal }) =>
+    new Promise((_, reject) =>
+      signal.addEventListener("abort", () =>
+        reject(new DOMException("Fetch is aborted", "AbortError")),
+      ),
+    );
+  const again = assert.rejects(other.translate("Text", still, null, "en"), {
+    code: "ENDED",
+  });
+  await soon();
+  here.forget();
+  await again;
+});
+test("Nothing is sent when the connection ends in the last moment before", async (t) => {
+  const asked = openGoogle(t),
+    disk = browserStorage(),
+    core = import("../public/gemini-core.mjs");
+  const here = websiteTab(disk);
+  await here.connect(key, true, still, true);
+  let go;
+  const gate = new Promise((done) => (go = done));
+  // This tab has not been told yet, and is still loading a part of the site.
+  const other = websiteTab(disk, undefined, {
+    core: gate.then(() => core),
+    awake: false,
+  });
+  const job = assert.rejects(other.respond(...question), { code: "ENDED" });
+  await soon();
+  here.forget();
+  go();
+  await job;
+  // The reader can also stop it at that time.
+  const own = websiteTab(disk),
+    stop = new AbortController();
+  await own.connect(key, true, still, true);
+  stop.abort();
+  await assert.rejects(own.respond(...question.slice(0, 3), stop.signal), {
+    name: "AbortError",
+  });
+  assert.deepEqual(asked, []);
+});
+test("A key that is not remembered is removed when its time is up", async (t) => {
+  openGoogle(t);
+  const hours = 60 * 60 * 1000,
+    now = Date.now;
+  t.after(() => (Date.now = now));
+  const disk = browserStorage(),
+    timers = [],
+    sleep = (fn, ms) => timers.push([fn, ms]);
+  // An open tab that nobody touches.
+  const open = websiteTab(disk, undefined, { sleep });
+  await open.connect(key, true, still, false);
+  assert.ok(holds(open.tab, key) && !holds(disk, key));
+  const [end, ms] = timers.at(-1);
+  assert.ok(ms > 7.9 * hours && ms < 8.1 * hours);
+  Date.now = () => now() + ms;
+  end();
+  assert.ok(!holds(open.tab, key) && !open.active());
+  // The browser brings a closed tab back on the next day.
+  Date.now = now;
+  await open.connect(key, true, still, false);
+  Date.now = () => now() + 24 * hours;
+  const back = websiteTab(disk, open.tab);
+  assert.ok(!back.active() && !holds(back.tab, key));
+  // Connecting again in the same tab leaves no old copy that wins later.
+  assert.equal(await back.connect(key, true, still, true), true);
+  assert.ok(!holds(back.tab, key));
+  const reloaded = websiteTab(disk, back.tab);
+  assert.ok(reloaded.active() && reloaded.remembered());
+  // The same goes for a new key while the old one still counts.
+  reloaded.forget();
+  await reloaded.connect("an_older_fixture_key_12345", true, still, false);
+  await reloaded.connect(key, true, still, true);
+  assert.equal(reloaded.tab.getItem("margin.gemini.session.1"), null);
+});
+test("The site only says that a key is remembered when the browser really stored it", async (t) => {
+  openGoogle(t);
+  const full = browserStorage();
+  full.setItem = () => {
+    throw new DOMException("full", "QuotaExceededError");
+  };
+  const client = websiteTab(full);
+  assert.equal(await client.connect(key, true, still, true), false);
+  assert.ok(client.active() && !client.remembered());
+  assert.ok(client.expires() > Date.now() && holds(client.tab, key));
+  // A browser that stores nothing at all, or only pretends to.
+  const nothing = { getItem: () => null, setItem() {}, removeItem() {} };
+  for (const store of [null, nothing]) {
+    const disk = Object.assign(Object.create(store), { tabs: new Set() });
+    const alone = websiteTab(store ? disk : browserStorage(), store);
+    assert.equal(await alone.connect(key, true, still, false), false);
+    assert.ok(alone.active() && !alone.remembered());
+    alone.forget();
+    assert.ok(!alone.active());
+  }
+});
+test("Connections from earlier versions go on, and a refused key never removes a newer one", async (t) => {
+  let refused = true,
+    meanwhile = () => {};
+  openGoogle(t, () => {
+    meanwhile();
+    return refused
+      ? Response.json(
+          { error: { details: [{ reason: "API_KEY_INVALID" }] } },
+          { status: 400 },
+        )
+      : result({ text: "24 位", sources: [0] });
+  });
+  const name = "margin.gemini.session.1",
+    disk = browserStorage();
+  disk.setItem(name, JSON.stringify({ session: key, remembered: true }));
+  const old = websiteTab(disk);
+  assert.ok(old.active() && old.remembered());
+  // While Google is thinking about the old key, a new one is chosen elsewhere.
+  const slow = websiteTab(disk, undefined, { awake: false }),
+    next = "another_fixture_key_987654321";
+  meanwhile = () =>
+    disk.kept.set(name, JSON.stringify({ session: next, remembered: true }));
+  await assert.rejects(slow.respond(...question), { code: "KEY" });
+  meanwhile = () => {};
+  assert.ok(holds(disk, next));
+  assert.ok(slow.active());
+  await assert.rejects(slow.respond(...question), { code: "KEY" });
+  assert.ok(!holds(disk, next) && !slow.active());
+  // Damaged entries are cleared away.
+  for (const text of ["{", "{}", '{"session":5}', "7"]) {
+    disk.kept.set(name, text);
+    assert.ok(!websiteTab(disk).active(), text);
+    assert.equal(disk.getItem(name), null);
+  }
+  // A damaged note about the last disconnection does not lock anybody out.
+  refused = false;
+  disk.setItem(name + ".round", "{");
+  const later = websiteTab(disk);
+  await later.connect(key, true, still, true);
+  assert.equal((await later.respond(...question)).text, "24 位");
+  later.forget();
+  assert.ok(!websiteTab(disk).active());
+});
+test("A question that is stopped before it reaches Google is never sent by the Mac version", async (t) => {
+  let sent = 0;
+  const google = async (link, opt) => {
+    if (opt.method === "GET") return verify(link, opt);
+    sent++;
+    return result({ text: "24 位", sources: [0] });
+  };
+  const send = (body, more = {}) =>
+    handle(
+      new Request(mac + "/api/gemini", {
+        method: "POST",
+        headers: {
+          host: new URL(mac).host,
+          origin: mac,
+          "content-type": "application/json",
+        },
+        body: typeof body === "object" ? body : String(body),
+        ...more,
+      }),
+      google,
+    );
+  const { session } = await (await send(JSON.stringify(login))).json();
+  const ask = JSON.stringify({
+    action: "ask",
+    session,
+    question: "幾位受試者？",
+    excerpts: [passage.t],
+  });
+  assert.equal((await send(ask)).status, 200);
+  assert.equal(sent, 1);
+  // Before it arrives.
+  const early = new AbortController();
+  early.abort();
+  const before = await send(ask, { signal: early.signal }).catch(() => null);
+  assert.notEqual(before?.status, 200);
+  // While it is read.
+  const middle = new AbortController();
+  const slow = new ReadableStream({
+    async pull(out) {
+      out.enqueue(new TextEncoder().encode(ask));
+      await soon();
+      middle.abort();
+      out.close();
+    },
+  });
+  const during = await send(slow, {
+    signal: middle.signal,
+    duplex: "half",
+  }).catch(() => null);
+  assert.notEqual(during?.status, 200);
+  // While the key is unlocked.
+  const late = new AbortController(),
+    open = crypto.subtle.decrypt.bind(crypto.subtle);
+  t.mock.method(crypto.subtle, "decrypt", async (...args) => {
+    late.abort();
+    return open(...args);
+  });
+  const after = await send(ask, { signal: late.signal });
+  assert.equal(after.status, 499);
+  assert.deepEqual(await after.json(), { error: "CANCELLED" });
+  assert.equal(sent, 1);
 });
 
 const paperLines = [

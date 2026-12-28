@@ -38,7 +38,9 @@ const Catalog = (() => {
         : "todo";
   const studyKey = (id) => "study:" + id,
     wishKey = (name) => "wish:" + name,
-    isExtra = (key) => typeof key === "string" && /^(?:study|wish):/.test(key);
+    isExtra = (key) => typeof key === "string" && /^(?:study|wish):/.test(key),
+    // Another value here after every change that belongs in a backup.
+    versionKey = studyKey("changes");
   const some = (value, most) =>
     typeof value === "string" ? value.slice(0, most) : "";
   const web = (url) =>
@@ -71,12 +73,24 @@ const Catalog = (() => {
       pages: some(work.pages, 80),
     };
   }
+  // Which published work a PDF is belongs to the paper, so it comes along with a
+  // backup and goes when the paper is removed. What is known when a PDF arrives
+  // may only be enough to find the work again, without all of its details.
+  function identity(work) {
+    const all = cleanWork({ ...work, abstract: "", refs: [] });
+    if (!all) return {};
+    if (work.refs) return { work: all, is: null };
+    const { id, s2, doi, arxiv, title, authors } = all;
+    return { is: { id, s2, doi, arxiv, title, authors: authors.slice(0, 1) } };
+  }
+  const workOf = (study) => study?.work || study?.is || null;
   function cleanStudy(study) {
     const next = {},
       cells = Object.entries(study?.cells || {}).filter(
         ([name, text]) => /^\w{1,20}$/.test(name) && typeof text === "string",
       ),
-      work = cleanWork(study?.work);
+      work = cleanWork(study?.work),
+      { is } = study?.is ? identity({ ...study.is, refs: null }) : {};
     if (Object.hasOwn(states, study?.status || "")) next.status = study.status;
     // An empty line by the reader means that they do not want one here.
     if (
@@ -92,6 +106,7 @@ const Catalog = (() => {
         cells.map(([name, text]) => [name, some(text, 20000)]),
       );
     if (work) next.work = work;
+    else if (is) next.is = is;
     return next;
   }
   function summary(paper, recent = false) {
@@ -193,29 +208,50 @@ const Catalog = (() => {
   // a page is not one of them, because every backup contains all the PDFs.
   let changed = () => {};
   // Only announce a successful edit after IndexedDB commits the whole change.
+  // The mark for the backup is part of it, so a tab that closes right after an
+  // edit cannot hide that edit from the next backup.
   function run(db, names, mode, work, minor = false) {
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(names, mode);
+      const counts = mode === "readwrite" && !minor,
+        tx = db.transaction(
+          counts ? [...new Set([...names, "descriptions"])] : names,
+          mode,
+        );
       const store = (key) => tx.objectStore(key);
       const out = {};
-      let problem;
-      const fail = (message) => {
+      let problem, reason;
+      const fail = (message, code) => {
         problem = message;
+        reason = code;
         tx.abort();
       };
       tx.oncomplete = () => {
-        if (mode === "readwrite" && !minor) changed();
+        if (counts) changed();
         resolve(out);
       };
       tx.onabort = () =>
-        reject(new Error(problem || T("無法完成儲存，請檢查瀏覽器空間。")));
+        reject(
+          Object.assign(
+            new Error(problem || T("無法完成儲存，請檢查瀏覽器空間。")),
+            { code: reason },
+          ),
+        );
       try {
         work(store, out, fail);
+        if (counts) store("descriptions").put(crypto.randomUUID(), versionKey);
       } catch (e) {
         tx.abort();
         reject(e);
       }
     });
+  }
+  // Which version of the library is stored.
+  async function version(db) {
+    const out = await run(db, ["descriptions"], "readonly", (store, out) => {
+      store("descriptions").get(versionKey).onsuccess = (e) =>
+        (out.version = e.target.result);
+    });
+    return out.version;
   }
   async function browse(db) {
     const result = await run(
@@ -260,6 +296,39 @@ const Catalog = (() => {
         if (part[name] == null) delete part[name];
     if (next.cells && !Object.keys(next.cells).length) delete next.cells;
     return next;
+  }
+  // What is stored about one paper, also when it is not in the list yet.
+  async function details(db, id) {
+    const out = await run(db, ["descriptions"], "readonly", (store, out) => {
+      store("descriptions").get(studyKey(id)).onsuccess = (e) =>
+        (out.study = e.target.result);
+    });
+    return out.study || {};
+  }
+  // Earlier versions kept in the settings of the browser which work a PDF is.
+  // What they knew about papers that are gone is not taken over.
+  function adopt(db, works) {
+    return run(
+      db,
+      ["descriptions", "summaries"],
+      "readwrite",
+      (store) => {
+        const entries = store("descriptions");
+        for (const [key, work] of Object.entries(works || {})) {
+          const id = Number(key),
+            known = identity({ ...work, refs: null });
+          if (!Number.isSafeInteger(id) || !workOf(known)) continue;
+          store("summaries").getKey(id).onsuccess = (e) => {
+            if (e.target.result === undefined) return;
+            entries.get(studyKey(id)).onsuccess = (e) => {
+              const now = e.target.result;
+              if (!workOf(now)) entries.put({ ...now, ...known }, studyKey(id));
+            };
+          };
+        }
+      },
+      true,
+    );
   }
   // The change can also be a function of what is stored. When that has nothing
   // to change, nothing is written.
@@ -321,48 +390,87 @@ const Catalog = (() => {
       },
     );
   }
-  function write(
-    db,
-    paper,
-    { insert = false, folder = 0, opened = false, turned = false } = {},
-  ) {
-    const keys = ["docs", "summaries"];
-    if (folder) keys.push("folders");
-    const index = summary(paper);
-    const work = (store, out, fail) => {
-      if (!paper.id) return fail(T("無法儲存這篇論文。"));
-      const docs = store("docs");
-      if (insert) {
-        docs.add(paper);
-        store("summaries").put(index);
-        if (folder)
-          store("folders").get(folder).onsuccess = (e) => {
-            const f = e.target.result;
-            if (f)
-              store("folders").put({
-                ...f,
-                paperIds: [...f.paperIds, paper.id],
-              });
-            else out.unfiled = true;
-          };
-        return;
-      }
-      // Check before putting. An edit in a tab with an old copy must not
-      // resurrect a paper that has already been removed in another tab.
+  // The list knows the page and the time a paper was opened last, and which
+  // version of the paper is stored.
+  async function read(db, id) {
+    const { paper, entry } = await run(
+      db,
+      ["docs", "summaries"],
+      "readonly",
+      (store, out) => {
+        store("docs").get(id).onsuccess = (e) => (out.paper = e.target.result);
+        store("summaries").get(id).onsuccess = (e) =>
+          (out.entry = e.target.result);
+      },
+    );
+    return paper && upToDate(paper, entry);
+  }
+  const upToDate = (paper, entry) => ({
+    ...paper,
+    pos: entry?.pos ?? paper.pos,
+    lastOpened: Math.max(entry?.lastOpened || 0, paper.lastOpened || 0),
+    rev: entry?.rev,
+  });
+  // "work" is the published work, when that is known already.
+  function add(db, paper, folder = 0, work = null) {
+    return run(
+      db,
+      ["docs", "summaries", ...(folder ? ["folders"] : [])],
+      "readwrite",
+      (store, out, fail) => {
+        if (!paper.id) return fail(T("無法儲存這篇論文。"));
+        store("docs").add(paper);
+        store("summaries").put(summary(paper));
+        const known = work ? amend({}, identity(work)) : {};
+        if (workOf(known)) store("descriptions").put(known, studyKey(paper.id));
+        if (!folder) return;
+        store("folders").get(folder).onsuccess = (e) => {
+          const f = e.target.result;
+          if (f)
+            store("folders").put({ ...f, paperIds: [...f.paperIds, paper.id] });
+          else out.unfiled = true;
+        };
+      },
+    );
+  }
+  // Another tab may have the same paper open. This one can only replace the
+  // version that it knows, and must not bring back a paper that was removed.
+  async function write(db, paper) {
+    const { rev: known, ...record } = paper,
+      rev = crypto.randomUUID();
+    await run(db, ["docs", "summaries"], "readwrite", (store, out, fail) => {
+      const docs = store("docs"),
+        summaries = store("summaries");
       docs.getKey(paper.id).onsuccess = (e) => {
-        if (e.target.result === undefined) fail(T("這篇論文已經刪除。"));
+        if (e.target.result === undefined)
+          return fail(T("這篇論文已經刪除。"), "DELETED");
+        summaries.get(paper.id).onsuccess = (e) => {
+          const entry = e.target.result;
+          if (entry?.rev !== known)
+            return fail(T("另一個分頁剛才也改了這篇論文。"), "CHANGED");
+          docs.put(record);
+          summaries.put({ ...summary(upToDate(record, entry)), rev });
+        };
       };
-      if (!opened) docs.put(paper);
-      // Only the list knows when a paper was opened last, and a paper that comes
-      // straight from the database must not reset it.
-      const summaries = store("summaries");
-      summaries.get(paper.id).onsuccess = (e) => {
-        const before = e.target.result?.lastOpened || 0;
-        index.lastOpened = Math.max(index.lastOpened, before);
-        summaries.put(index);
-      };
-    };
-    return run(db, keys, "readwrite", work, opened || turned);
+    });
+    paper.rev = rev;
+  }
+  // Where the reader is. That is kept apart from what they write, so that a tab
+  // with an older copy of the paper can turn pages without undoing anything.
+  function place(db, id, now) {
+    return run(
+      db,
+      ["summaries"],
+      "readwrite",
+      (store, out, fail) => {
+        const summaries = store("summaries");
+        summaries.get(id).onsuccess = (e) => {
+          if (!e.target.result) return fail(T("這篇論文已經刪除。"), "DELETED");
+          summaries.put({ ...e.target.result, ...now });
+        };
+      },
+      true,
+    );
   }
   function edit(db, id, name, color) {
     name = name.trim().replace(/\s+/g, " ");
@@ -619,10 +727,16 @@ const Catalog = (() => {
     states,
     stateOf,
     study,
+    details,
+    identity,
+    workOf,
+    adopt,
     amend,
     wish,
     isExtra,
     studyKey,
+    versionKey,
+    version,
     cleanStudy,
     cleanWork,
     readNotes,
@@ -630,7 +744,11 @@ const Catalog = (() => {
     findNotes,
     excerpt,
     migrateFolder,
+    read,
+    upToDate,
+    add,
     write,
+    place,
     edit,
     assign,
     removePaper,

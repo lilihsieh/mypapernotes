@@ -1,6 +1,10 @@
 // Versioned container: magic + uint32 JSON byte length + metadata + original PDF bytes.
 const MarginBackup = (() => {
   const magic = new TextEncoder().encode("MARGIN1\n");
+  // Browsers cannot read more text than this at once. It is about 1,000 papers.
+  const most = 400;
+  // Whether papers go to Gemini by themselves is decided on each device, so that
+  // choice never travels with a backup.
   const prefs = [
     "topic",
     "margin.appearance",
@@ -9,7 +13,6 @@ const MarginBackup = (() => {
     "margin.sort",
     "margin.speechRate",
     "margin.translationLanguage",
-    "margin.geminiAuto",
     "margin.language",
   ];
   const req = (r) =>
@@ -29,6 +32,15 @@ const MarginBackup = (() => {
     if (!condition)
       throw Error(T("備份檔案格式不正確或版本不相容。原有資料沒有變更。"));
   };
+  const unreadable = (title) =>
+    Error(T("「{0}」的 PDF 檔案讀不到或不完整。", title));
+  // Two files with the same checksum have the same content.
+  async function checksum(part) {
+    const sum = await crypto.subtle.digest("SHA-256", await part.arrayBuffer());
+    return [...new Uint8Array(sum)]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join("");
+  }
   async function snapshot(db) {
     const tx = db.transaction(
         ["docs", "summaries", "folders", "descriptions"],
@@ -43,16 +55,23 @@ const MarginBackup = (() => {
       req(tx.objectStore("descriptions").getAll()),
     ]);
     await finished;
-    // Opening a paper is only noted in the list, not in the paper itself.
-    const opened = new Map(summaries.map((s) => [s.id, s.lastOpened || 0]));
+    // The reading position is only noted in the list, not in the paper itself.
+    const entries = new Map(summaries.map((s) => [s.id, s]));
     for (const paper of docs) {
       paper.file = await ownFile(paper);
-      paper.lastOpened = Math.max(
-        paper.lastOpened || 0,
-        opened.get(paper.id) || 0,
+      const { pos, lastOpened } = Catalog.upToDate(
+        paper,
+        entries.get(paper.id),
       );
+      Object.assign(paper, { pos, lastOpened });
     }
-    return { docs, folders, ...sorted(keys.map((k, i) => [k, values[i]])) };
+    const pairs = keys.map((k, i) => [k, values[i]]);
+    return {
+      docs,
+      folders,
+      ...sorted(pairs.filter(([key]) => key !== Catalog.versionKey)),
+      version: pairs.find(([key]) => key === Catalog.versionKey)?.[1],
+    };
   }
   // Reading status, tables and the reading list have their own place in the
   // file. Versions of the website that do not know them can still restore it.
@@ -67,25 +86,28 @@ const MarginBackup = (() => {
         .map((key) => [key, settings[key]]),
     );
   }
-  function encode(data, settings = {}) {
+  async function encode(data, settings = {}) {
     const pdfs = [],
-      docs = data.docs.map(({ file, ...record }) => {
-        if (!(file instanceof Blob) || !file.size)
-          return { ...record, file: null };
-        pdfs.push(file);
-        return {
-          ...record,
-          file: {
-            name: file.name || record.title + ".pdf",
-            type: "application/pdf",
-            size: file.size,
-            lastModified: file.lastModified || 0,
-          },
-        };
-      });
+      docs = [];
+    for (const { file, ...record } of data.docs) {
+      const paper = { ...record, file: null };
+      docs.push(paper);
+      if (!(file instanceof Blob) || !file.size) continue;
+      pdfs.push(file);
+      paper.file = {
+        name: file.name || record.title + ".pdf",
+        type: "application/pdf",
+        size: file.size,
+        lastModified: file.lastModified || 0,
+        sum: await checksum(file).catch(() => {
+          throw unreadable(record.title);
+        }),
+      };
+    }
     const bytes = new TextEncoder().encode(
       JSON.stringify({
         version: 1,
+        id: crypto.randomUUID(),
         docs,
         folders: data.folders,
         descriptions: data.descriptions,
@@ -102,6 +124,27 @@ const MarginBackup = (() => {
       type: "application/octet-stream",
     });
   }
+  // Every PDF has to be in the file exactly as it was when the backup was made.
+  async function verify(file) {
+    const { report } = await decode(file);
+    if (report.damaged.length) throw unreadable(report.damaged[0]);
+    return report;
+  }
+  // A backup that cannot be restored would be worse than none, so it is read
+  // back the way a restore does before anyone relies on it.
+  async function create(data) {
+    try {
+      const blob = await encode(
+        data,
+        Object.fromEntries(prefs.map((key) => [key, readPreference(key)])),
+      );
+      return { blob, report: await verify(blob) };
+    } catch (e) {
+      throw Object.assign(Error(T.known(e.message) ? e.message : ""), {
+        name: "BadBackup",
+      });
+    }
+  }
   function download(blob, name) {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
@@ -111,24 +154,41 @@ const MarginBackup = (() => {
     // question can stay open for a while.
     setTimeout(() => URL.revokeObjectURL(link.href), 3600000);
   }
-  // The papers' details come first, then all PDFs from "start" onwards.
-  async function details(file) {
+  // The papers' details come first, then all PDFs. This is where the PDFs start,
+  // or zero when the file is not a backup.
+  async function startOf(file) {
     const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-    require(header.length === 12 && magic.every((b, i) => header[i] === b));
+    if (header.length < 12 || magic.some((b, i) => header[i] !== b)) return 0;
     const n = new DataView(header.buffer).getUint32(8);
-    require(n > 0 && n <= file.size - 12);
-    const data = JSON.parse(
-      new TextDecoder("utf-8", { fatal: true }).decode(
-        await file.slice(12, 12 + n).arrayBuffer(),
-      ),
-    );
+    return n > 0 && n <= file.size - 12 ? 12 + n : 0;
+  }
+  // The details have an id of their own and the checksum of every PDF, so their
+  // own checksum tells this backup from any other file.
+  async function mark(file) {
+    const start = await startOf(file);
+    return start ? checksum(file.slice(0, start)) : "";
+  }
+  async function details(file) {
+    const start = await startOf(file);
+    require(start);
+    if (start > most * 1048576)
+      throw Error(T("這份備份的文字資料超過 {0} MB，瀏覽器無法處理。", most));
+    const bytes = await file.slice(12, start).arrayBuffer();
+    let data;
+    try {
+      data = JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+      );
+    } catch {
+      require(false);
+    }
     require(
       data.version === 1 &&
         Array.isArray(data.docs) &&
         Array.isArray(data.folders) &&
         Array.isArray(data.descriptions),
     );
-    return { data, start: 12 + n };
+    return { data, start };
   }
   // Earlier versions restored papers in Safari with the whole backup file in
   // place of the PDF. The PDF is still inside, so it can be taken out again.
@@ -189,8 +249,13 @@ const MarginBackup = (() => {
     }
     return count;
   }
+  // The report tells what is wrong with a backup that can still be restored:
+  // "old" when it has no checksums, the titles of papers with a damaged PDF, the
+  // papers whose PDF ends in a way that makes it worth opening it once, and how
+  // many details did not fit their paper.
   async function decode(file, progress = () => {}) {
-    const { data, start } = await details(file);
+    const { data, start } = await details(file),
+      report = { old: false, damaged: [], doubtful: [], repaired: 0 };
     let offset = start;
     const ids = new Set(),
       folderIds = new Set();
@@ -216,6 +281,7 @@ const MarginBackup = (() => {
           Array.isArray(record.saved),
       );
       ids.add(record.id);
+      report.repaired += Records.clean(record);
       const meta = record.file;
       if (meta === null) continue;
       require(
@@ -225,22 +291,30 @@ const MarginBackup = (() => {
           meta.size <= file.size - offset &&
           typeof meta.name === "string",
       );
-      record.file = new File(
-        [file.slice(offset, offset + meta.size, "application/pdf")],
-        meta.name,
-        {
-          type: "application/pdf",
-          lastModified: Number(meta.lastModified) || 0,
-        },
-      );
+      const part = file.slice(offset, offset + meta.size, "application/pdf"),
+        fail = () => {
+          throw unreadable(record.title);
+        };
+      let intact = true;
+      if (typeof meta.sum !== "string") report.old = true;
+      else intact = (await checksum(part).catch(fail)) === meta.sum;
+      record.file = new File([part], meta.name, {
+        type: "application/pdf",
+        lastModified: Number(meta.lastModified) || 0,
+      });
       record.file = await ownFile(record);
-      // A PDF signature can occur within the first 1024 bytes.
-      const first = await record.file
-        .slice(0, 1024)
-        .arrayBuffer()
-        .catch(() => null);
-      if (!first || !new TextDecoder().decode(first).includes("%PDF-"))
-        throw Error(T("「{0}」的 PDF 檔案讀不到或不完整。", record.title));
+      // A PDF signature can occur within the first 1024 bytes, and the mark for
+      // its end within the last ones.
+      const has = async (piece, text) =>
+        new TextDecoder("latin1")
+          .decode(await piece.arrayBuffer().catch(fail))
+          .includes(text);
+      if (!(await has(record.file.slice(0, 1024), "%PDF-"))) {
+        record.file = null;
+        intact = false;
+      } else if (!(await has(record.file.slice(-2048), "%%EOF")))
+        report.doubtful.push(record);
+      if (!intact) report.damaged.push(record.title);
       offset += meta.size;
       progress(offset / file.size);
     }
@@ -282,7 +356,7 @@ const MarginBackup = (() => {
         data.descriptions.length,
     );
     data.settings = allowedPreferences(data.settings);
-    return data;
+    return { ...data, report };
   }
   // These details are extras: a damaged one is left out, and the papers and
   // notes are restored all the same.
@@ -371,6 +445,7 @@ const MarginBackup = (() => {
           descriptions.put(value, Catalog.studyKey(id));
         }
       }
+      descriptions.put(crypto.randomUUID(), Catalog.versionKey);
       await finished;
       return { empty, copies, count: data.docs.length };
     } catch (e) {
@@ -385,6 +460,9 @@ const MarginBackup = (() => {
     prefs,
     snapshot,
     encode,
+    create,
+    verify,
+    mark,
     download,
     decode,
     merge,

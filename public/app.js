@@ -35,7 +35,6 @@ let doc = null,
   anchor = 0,
   timer,
   topic = readPreference("topic") || "",
-  pdf,
   raw = false;
 const narrow = () => innerWidth <= 1120,
   mobile = () => innerWidth <= 840,
@@ -101,11 +100,37 @@ function modal(t, h) {
 function store() {
   return db.transaction("docs").objectStore("docs");
 }
-function save(options) {
-  if (!db || !doc) return;
-  Catalog.write(db, doc, options)
-    .then(() => Shelf.changed())
-    .catch(() => toast(T("儲存失敗，請檢查瀏覽器空間或重新整理網頁。")));
+// Tells whether the paper is stored. If not, Keeper shows what can be done.
+const save = () => (db && doc ? Keeper.save(doc) : Promise.resolve(false));
+// Another tab saved the same paper. Shows what came from there. The buttons in
+// the notes count the entries, so they have to be drawn again as well.
+function showJoined() {
+  if (Shelf.isHome()) return;
+  toast(T("另一個分頁也改過這篇論文，兩邊的內容已經合併。"));
+  const where = visiblePosition();
+  pop.hidden = true;
+  if (raw) {
+    tools();
+    outline();
+  } else {
+    draw();
+    restorePosition(where);
+  }
+  if (tab === 1) refreshNotes();
+  else if (tab === 0 || aiShowAsk) refreshAssistant();
+}
+async function connect(blocked = () => {}) {
+  const last = readPreference("current"),
+    next = await Catalog.open(last === null ? null : Number(last), () => {
+      blocked();
+      Shelf.message(T("請先關閉其他開著舊版網站的分頁，論文會自動載入。"));
+    });
+  next.onversionchange = () => {
+    next.close();
+    toast(T("網站已更新，請重新整理這個分頁。"));
+  };
+  db?.close();
+  db = next;
 }
 async function startLibrary() {
   Shelf.init();
@@ -119,17 +144,13 @@ async function startLibrary() {
     work = localTask("startup", T("載入我的論文"));
   }, 180);
   try {
-    const last = readPreference("current");
-    db = await Catalog.open(last === null ? null : Number(last), () => {
+    // Nothing is being loaded while another tab has to be closed first.
+    await connect(() => {
       clearTimeout(loading);
       work?.stop();
-      Shelf.message(T("請先關閉其他開著舊版網站的分頁，論文會自動載入。"));
     });
-    db.onversionchange = () => {
-      db.close();
-      toast(T("網站已更新，請重新整理這個分頁。"));
-    };
-    if (last === "0") savePreference("current", "");
+    if (readPreference("current") === "0") savePreference("current", "");
+    await adoptWorks();
     await Shelf.refresh();
     clearTimeout(loading);
     work?.done(T("論文已就緒"));
@@ -152,6 +173,19 @@ async function startLibrary() {
     settingsAI();
 }
 queueMicrotask(startLibrary);
+// Until the second version, this setting told which published work a PDF is. It
+// was in no backup, and stayed when a paper was removed.
+async function adoptWorks() {
+  const works = readPreference("margin.works");
+  if (!works) return;
+  try {
+    await Catalog.adopt(db, JSON.parse(works));
+  } catch (error) {
+    // Without space in the database, it is tried again next time.
+    if (!(error instanceof SyntaxError)) return;
+  }
+  savePreference("margin.works", "");
+}
 // Only Safari stored wrong PDFs, and only until this version.
 async function repairLibrary() {
   if (!/^Apple/.test(navigator.vendor) || readPreference("margin.filesChecked"))
@@ -279,13 +313,20 @@ window.addEventListener("pagehide", () => {
   speaker.stop();
   if (!Shelf.isHome()) Notebook.stash();
 });
+// The browser asks before it closes a page with something that is not saved.
+window.addEventListener("beforeunload", (e) => {
+  if (!Keeper.unsaved()) return;
+  e.preventDefault();
+  e.returnValue = true;
+});
 
-function openDoc(obj) {
+// "reader" is the PDF of the paper, when it was opened to import it.
+function openDoc(obj, reader) {
   if (doc && !Shelf.isHome()) Notebook.stash();
   Shelf.enterReader(obj.id);
   obj.lastOpened = Date.now();
   if (db)
-    Catalog.write(db, obj, { opened: true }).catch(() =>
+    Catalog.place(db, obj.id, { lastOpened: obj.lastOpened }).catch(() =>
       toast(T("無法更新最近閱讀的紀錄。")),
     );
   speaker.stop();
@@ -313,7 +354,7 @@ function openDoc(obj) {
   activeHeading = doc.sections?.length ? 0 : -1;
   rawPosition = null;
   size = typeSettings.size;
-  pdf = null;
+  PaperFile.open(doc, reader);
   savePreference("current", doc.id);
   Study.opened(doc.id);
   page = doc.pos || 0;
@@ -578,19 +619,18 @@ async function indexOlderPaper(paper) {
   const work = localTask("index", T("準備辨識章節"));
   outline();
   try {
-    const reader = paper.file && (pdf || (await parse(paper.file)));
-    if (paper !== doc) return;
-    if (reader) pdf = reader;
-    const result = reader
-      ? await PaperOutline.read(reader, paper.parts, (i) => {
-          if (paper !== doc) throw new Error("Paper changed");
-          work.step(
-            i === reader.numPages
-              ? T("整理段落與小標")
-              : T("辨識章節 · {0} / {1}", i + 1, reader.numPages),
-            0.06 + (0.86 * i) / reader.numPages,
-          );
-        })
+    const read = (reader) =>
+      PaperOutline.read(reader, paper.parts, (i) => {
+        if (paper !== doc) throw new Error("Paper changed");
+        work.step(
+          i === reader.numPages
+            ? T("整理段落與小標")
+            : T("辨識章節 · {0} / {1}", i + 1, reader.numPages),
+          0.06 + (0.86 * i) / reader.numPages,
+        );
+      });
+    const result = paper.file
+      ? await PaperFile.use(paper, read)
       : { sections: [] };
     if (paper !== doc) return;
     // Keep OCR lines that may have completed while the file was being indexed.
@@ -818,11 +858,22 @@ function outline() {
 let flow = null;
 const openedTranslations = new Set(),
   foldedTranslations = new Set();
+// While many pieces of text are drawn, the marks are looked up only once.
+let inkPlaces = null;
+function drawingInk(draw) {
+  inkPlaces = Annotations.places(doc);
+  try {
+    return draw();
+  } finally {
+    inkPlaces = null;
+  }
+}
 function inkFor(i, layer, block, s = 0, e) {
-  const text = Annotations.textOf(doc, { i, layer, block });
+  const text = Annotations.textOf(doc, { i, layer, block }),
+    placesOf = inkPlaces || Annotations.places(doc);
   return Annotations.paint(
     text,
-    Annotations.links(doc, i, layer, false, block),
+    placesOf(i, layer, block),
     E,
   )(s, e ?? text.length);
 }
@@ -1021,10 +1072,15 @@ function renderFlow() {
 }
 function refreshInk() {
   if (raw) return;
-  for (const root of art.querySelectorAll("[data-text]")) {
-    const { p, text, block, start, end } = root.dataset;
-    root.innerHTML = inkFor(+p, +text, block, +start, +end);
-  }
+  drawingInk(() => {
+    for (const root of art.querySelectorAll("[data-text]")) {
+      const { p, text, block, start, end } = root.dataset,
+        html = inkFor(+p, +text, block, +start, +end);
+      // Most pieces have no marks, neither before nor now.
+      if (root.firstElementChild || html.includes("<mark"))
+        root.innerHTML = html;
+    }
+  });
 }
 function visiblePosition() {
   if (raw || area.scrollTop < 3) return null;
@@ -1082,8 +1138,8 @@ function bookmark() {
   tools();
 }
 // The names of pages are stored in English.
-function pageName(i) {
-  const name = doc.parts[i][0],
+function pageName(i, paper = doc) {
+  const name = paper.parts[i]?.[0] || "",
     n = name.match(/^Page (\d+)$/)?.[1];
   return n && !english ? T("第 {0} 頁", n) : name;
 }
@@ -1091,17 +1147,22 @@ function bookmarks() {
   modal(
     T("書籤"),
     doc.saved
+      .filter((i) => Number.isInteger(i) && doc.parts[i])
       .map((i) => B("bookmark", E(pageName(i)), "jump(" + i + ")"))
       .join("") || T("點選閱讀工具列的書籤圖示，即可收藏目前章節。"),
   );
 }
 function jump(i, glow = true) {
   d.close();
+  if (narrow()) document.body.classList.add("hideleft");
+  if (mobile()) document.body.classList.add("hideright");
+  showPage(i, glow);
+}
+// Moves the text only. Windows and panels stay as they are.
+function showPage(i, glow = true) {
   rawPosition = null;
   pinnedHeading = null;
   page = Math.max(0, Math.min(doc.parts.length - 1, Math.floor(i) || 0));
-  if (narrow()) document.body.classList.add("hideleft");
-  if (mobile()) document.body.classList.add("hideright");
   if (raw) {
     draw();
     area.scrollTop = 0;
@@ -1124,7 +1185,10 @@ function jump(i, glow = true) {
 function update() {
   if (doc.pos !== page) {
     doc.pos = page;
-    save({ turned: true });
+    if (db)
+      Catalog.place(db, doc.id, { pos: page }).then(Shelf.changed, () =>
+        toast(T("無法更新最近閱讀的紀錄。")),
+      );
   }
   activeHeading = currentHeading();
   tools();
@@ -1159,6 +1223,7 @@ function draw() {
   tools();
   outline();
   applyType();
+  stopPainting();
   if (raw) {
     speaker.stop();
     art.innerHTML = "<canvas></canvas>";
@@ -1183,7 +1248,7 @@ function draw() {
     E(byline) +
     "</div>" +
     (titleEnd ? "" : "<hr>") +
-    renderFlow();
+    drawingInk(renderFlow);
   Shelf.attachDescription();
   syncSpeech();
   readingProgress();
@@ -1333,7 +1398,7 @@ function hit(i, q) {
   );
 }
 function ref(i) {
-  return B("book-open", E(pageName(i)), "jump(" + i + ")", "ref");
+  return B("book-open", E(pageName(i)), "jump(" + Number(i) + ")", "ref");
 }
 
 const fields = [
@@ -1542,7 +1607,7 @@ function profileSettings(section = "profile") {
       E(topic) +
       '</textarea></label><small class="describe-help" id="topicHelp">' +
       T("啟用 AI 後，可分析論文與研究方向的關聯。") +
-      "</small>",
+      ' <span id="topicCount"></span></small>',
     T("儲存"),
     ({ elements }) => {
       if (!focusOnly) {
@@ -1554,6 +1619,8 @@ function profileSettings(section = "profile") {
       }
       const nextTopic = elements.topic.value.trim();
       const changed = nextTopic !== topic;
+      if (changed && nextTopic.length > topicLimit)
+        throw Error(topicCount(nextTopic));
       if (changed) {
         savePreference("topic", nextTopic);
         if (readPreference("topic") !== nextTopic)
@@ -1573,7 +1640,23 @@ function profileSettings(section = "profile") {
       toast(focusOnly ? T("已儲存研究方向。") : T("已儲存個人設定。"));
     },
   );
-  (form.elements.profileName || form.elements.topic).focus();
+  const field = form.elements.topic;
+  field.oninput = () => {
+    const count = form.querySelector("#topicCount");
+    count.textContent = topicCount(field.value.trim());
+    count.classList.toggle("too-long", field.value.trim().length > topicLimit);
+  };
+  field.oninput();
+  (form.elements.profileName || field).focus();
+}
+function topicCount(text) {
+  return text.length > topicLimit
+    ? T(
+        "研究方向最多 {0} 字，現在有 {1} 字。請縮短後再儲存。",
+        topicLimit,
+        text.length,
+      )
+    : T("還可以輸入 {0} 字。", topicLimit - text.length);
 }
 const glossary = [
   [
@@ -1862,22 +1945,23 @@ function refreshNotes() {
 }
 function inkChanged() {
   clearSelection();
-  save();
+  const saved = save();
   refreshInk();
   refreshNotes();
+  return saved;
 }
 function highlight(n) {
   const c = shadeList[n] || chosenShade();
   if (!Annotations.apply(doc, picked, c))
     return toast(T("文字已變動，請重新選取。"));
   rememberShade(c);
-  inkChanged();
+  return inkChanged();
 }
-function eraseInk() {
+async function eraseInk() {
   const hadNote = doc.notes.some((n) => Annotations.same(n.ranges, picked));
   Annotations.erase(doc, picked);
-  inkChanged();
-  toast(hadNote ? T("已刪除畫線，筆記還留著。") : T("已刪除畫線"));
+  if (await inkChanged())
+    toast(hadNote ? T("已刪除畫線，筆記還留著。") : T("已刪除畫線"));
 }
 function reveal(i) {
   if (hidden("right")) toggle("right");
@@ -1885,7 +1969,7 @@ function reveal(i) {
 }
 function removeItem(m, i) {
   (m ? doc.marks : doc.notes).splice(i, 1);
-  inkChanged();
+  return inkChanged();
 }
 function storedEntry(m, i) {
   return (m ? doc.marks : doc.notes)[i];
@@ -1999,8 +2083,10 @@ function restoreInk(i) {
   inkChanged();
   showEntry(0, i);
 }
+// The entry itself, because its number can change while the window is open.
+let placing = null;
 function pickPosition(m, i) {
-  const entry = storedEntry(m, i);
+  const entry = (placing = storedEntry(m, i));
   const matches = Annotations.occurrences(
     doc,
     entry.i,
@@ -2018,8 +2104,6 @@ function pickPosition(m, i) {
               return (
                 '<button class="context-match" onclick="placeEntry(' +
                 m +
-                "," +
-                i +
                 "," +
                 k +
                 ')"><small>' +
@@ -2041,8 +2125,10 @@ function pickPosition(m, i) {
       : T("目前找不到相同的文字，筆記和引文都還留著。"),
   );
 }
-function placeEntry(m, i, k) {
-  const entry = storedEntry(m, i);
+function placeEntry(m, k) {
+  const entry = placing,
+    i = (m ? doc.marks : doc.notes).indexOf(entry);
+  if (i < 0) return d.close();
   const r = Annotations.occurrences(doc, entry.i, m ? entry.t : entry.quote)[k];
   if (!r) return;
   entry.ranges = [r];
@@ -2087,55 +2173,52 @@ async function copyCite() {
     $("#citation").select();
   }
 }
-function exportNotes() {
+function exportNotes(paper = doc) {
   const work = localTask("export", T("整理筆記與畫線"));
+  const pageOf = (item) => pageName(item.i, paper);
   let text = [
-      "# " + doc.title,
-      doc.cite,
+      "# " + paper.title,
+      paper.cite,
       ...(topic ? [T("研究方向：{0}", topic)] : []),
-      ...(Shelf.description(doc.id)
-        ? [T("## 內容註記"), Shelf.description(doc.id)]
+      ...(Shelf.description(paper.id)
+        ? [T("## 內容註記"), Shelf.description(paper.id)]
         : []),
-      ...(Study.briefOf(doc.id)
-        ? [T("## 一句話摘要"), Study.briefOf(doc.id)]
+      ...(Study.briefOf(paper.id)
+        ? [T("## 一句話摘要"), Study.briefOf(paper.id)]
         : []),
       ...fieldOrder.map(
         (k) =>
           "## " +
           fields[k][1] +
           "\n" +
-          (doc.insights?.fields?.[k]?.generated ? "[AI] " : "") +
-          aiSummary(doc, k)[0] +
+          (paper.insights?.fields?.[k]?.generated ? "[AI] " : "") +
+          aiSummary(paper, k)[0] +
           "\n" +
-          (doc.insights?.fields?.[k]?.refs || [])
-            .map((c) => pageName(c.i) + ": " + c.t)
+          (paper.insights?.fields?.[k]?.refs || [])
+            .map((c) => pageOf(c) + ": " + c.t)
             .join("\n"),
       ),
-      ...(doc.insights?.quotes?.length
+      ...(paper.insights?.quotes?.length
         ? [
             T("## 可以引用的句子"),
-            ...doc.insights.quotes.map(
-              (q) => "> " + q.t + "\n> " + pageName(q.i),
+            ...paper.insights.quotes.map(
+              (q) => "> " + q.t + "\n> " + pageOf(q),
             ),
           ]
         : []),
       T("## AI 問答"),
-      ...(doc.insights?.chat || []).map(
+      ...(paper.insights?.chat || []).map(
         (h) =>
           h.q +
           "\n" +
           h.a +
           "\n" +
-          h.refs.map((c) => pageName(c.i) + ": " + c.t).join("\n"),
+          h.refs.map((c) => pageOf(c) + ": " + c.t).join("\n"),
       ),
       T("## 筆記和畫線"),
-      ...[...doc.notes, ...doc.marks].map(
+      ...[...paper.notes, ...paper.marks].map(
         (a) =>
-          "[" +
-          pageName(a.i) +
-          "] " +
-          (a.quote ? "> " + a.quote + "\n" : "") +
-          a.t,
+          "[" + pageOf(a) + "] " + (a.quote ? "> " + a.quote + "\n" : "") + a.t,
       ),
     ].join("\n\n"),
     a = document.createElement("a");
@@ -2151,40 +2234,30 @@ function library() {
 }
 let loads = 0;
 // "at" is a page, or something to do as soon as the paper is open.
-function loadDoc(id, at = null) {
+async function loadDoc(id, at = null) {
   if (!db || !id) return Shelf.home();
   const turn = ++loads;
   const work = localTask("load", T("開啟論文"), d.open ? d : $("#paperTasks"));
-  const r = store().get(id);
-  r.onerror = () => {
+  let paper;
+  try {
+    paper = await Keeper.open(id);
+  } catch {
     work.stop();
-    toast(T("無法讀取論文"));
-  };
-  r.onsuccess = async () => {
-    if (!r.result) {
-      work.stop();
-      toast(T("找不到這篇論文，可能已經刪除。"));
-      return Shelf.refresh();
-    }
-    // Without its PDF, a paper still has its text and notes.
-    const paper = await MarginBackup.load(r.result).catch(() => r.result);
-    // The reader may have opened another paper or gone home in the meantime.
-    if (turn !== loads) return work.stop();
-    work.done(T("論文已開啟"));
-    openDoc(Study.named(paper));
-    if (typeof at === "function") at();
-    else if (at !== null) jump(at);
-  };
+    return toast(T("無法讀取論文"));
+  }
+  if (!paper) {
+    work.stop();
+    toast(T("找不到這篇論文，可能已經刪除。"));
+    return Shelf.refresh();
+  }
+  // The reader may have opened another paper or gone home in the meantime.
+  if (turn !== loads) return work.stop();
+  work.done(T("論文已開啟"));
+  openDoc(Study.named(paper));
+  if (typeof at === "function") at();
+  else if (at !== null) jump(at);
 }
-async function parse(file) {
-  let lib = await import("./pdf.min.mjs");
-  lib.GlobalWorkerOptions.workerSrc = "./pdf.worker.min.mjs";
-  return lib.getDocument({
-    data: new Uint8Array(await file.arrayBuffer()),
-    isEvalSupported: false,
-    useSystemFonts: true,
-  }).promise;
-}
+const parse = (file) => PaperFile.load(file).promise;
 upload.onchange = () => {
   const files = Array.from(upload.files);
   upload.value = "";
@@ -2261,18 +2334,15 @@ async function importPapers(files, folderId = 0, source = null) {
       };
       step(T("儲存論文"), 0.95);
       writing = true;
-      const result = await Catalog.write(db, paper, {
-        insert: true,
-        folder: folderId,
-      });
+      const result = await Catalog.add(db, paper, folderId, known);
+      Versions.remember(paper);
       imported++;
-      if (known) Finder.remember(paper.id, known);
+      if (known) Finder.arrived(known);
       if (result.unfiled) unfiled = true;
       if (cancelled()) break;
       if (count === 1) {
         Shelf.imported(folderId);
-        openDoc(paper);
-        pdf = p;
+        openDoc(paper, p);
         p = null;
         work.done(
           unfiled ? T("資料夾已移除，PDF 已存入未分類") : T("PDF 匯入完成"),
@@ -2317,45 +2387,59 @@ async function importPapers(files, folderId = 0, source = null) {
       failures.map(E).join("<br>"),
     );
 }
+// Only the page in view is drawn. A page that the reader has left stops.
+let painting = null;
+function stopPainting() {
+  painting?.cancel();
+  painting = null;
+}
 async function renderPDF(canvas, i) {
   const work = localTask("render", T("載入 PDF"));
   try {
-    const reader = pdf || (await parse(doc.file));
-    if (!canvas.isConnected) return work.stop();
-    pdf = reader;
-    work.step(T("載入第 {0} 頁", i + 1), 0.28);
-    let p = await reader.getPage(i + 1),
-      v = p.getViewport({ scale: (2 * size) / 100 });
-    canvas.width = v.width;
-    canvas.height = v.height;
-    if (!canvas.isConnected) return work.stop();
-    if (rawPosition?.i === i) {
-      const rect = canvas.getBoundingClientRect();
-      area.scrollTop +=
-        rect.top -
-        area.getBoundingClientRect().top +
-        rawPosition.y * rect.height -
-        20;
-      activeHeading = rawPosition.k;
-      pinnedHeading = { k: rawPosition.k, i, offset: area.scrollTop };
-      rawPosition = null;
-      outline();
-    }
-    work.step(T("繪製第 {0} 頁", i + 1), 0.56);
-    await p.render({ canvasContext: canvas.getContext("2d"), viewport: v })
-      .promise;
-    if (!canvas.isConnected) return work.stop();
-    work.done(T("第 {0} 頁已載入", i + 1));
+    await PaperFile.use(doc, (reader) => paintPage(reader, canvas, i, work));
   } catch {
     work.stop();
     if (!canvas.isConnected) return;
     toast(T("無法顯示此頁"));
   }
 }
+async function paintPage(reader, canvas, i, work) {
+  if (!canvas.isConnected) return work.stop();
+  work.step(T("載入第 {0} 頁", i + 1), 0.28);
+  const p = await reader.getPage(i + 1),
+    v = p.getViewport({ scale: (2 * size) / 100 });
+  if (!canvas.isConnected) return work.stop();
+  canvas.width = v.width;
+  canvas.height = v.height;
+  if (rawPosition?.i === i) {
+    const rect = canvas.getBoundingClientRect();
+    area.scrollTop +=
+      rect.top -
+      area.getBoundingClientRect().top +
+      rawPosition.y * rect.height -
+      20;
+    activeHeading = rawPosition.k;
+    pinnedHeading = { k: rawPosition.k, i, offset: area.scrollTop };
+    rawPosition = null;
+    outline();
+  }
+  work.step(T("繪製第 {0} 頁", i + 1), 0.56);
+  const mine = (painting = p.render({
+    canvasContext: canvas.getContext("2d"),
+    viewport: v,
+  }));
+  try {
+    await mine.promise;
+  } finally {
+    if (painting === mine) painting = null;
+  }
+  if (!canvas.isConnected) return work.stop();
+  work.done(T("第 {0} 頁已載入", i + 1));
+}
 function translateSelection() {
   const i = anchor,
     t = selected;
-  return translateWithAI(i, t, picked[0]);
+  return translateWithAI(i, t, picked);
 }
 let readerWidth = innerWidth;
 window.onresize = () => {

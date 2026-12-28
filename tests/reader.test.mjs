@@ -19,7 +19,16 @@ function reader(translate) {
     "doc",
     "Gemini",
     "setTimeout",
-    ["translation", "annotations", "notes", "outline", "flow", "assistant"]
+    [
+      "translation",
+      "annotations",
+      "evidence",
+      "records",
+      "notes",
+      "outline",
+      "flow",
+      "assistant",
+    ]
       .map(src)
       .join("\n") +
       "\n" +
@@ -86,13 +95,10 @@ test("A language switch keeps old translations, their marks and selection transl
   const range = { i: 0, layer: 2, block, s: 0, e: 2, t: "最初" };
   assert.ok(r.A.apply(r.doc, [range], "mint"));
   r.setLanguage("fr");
-  await r.select(0, source, {
-    i: 0,
-    layer: 1,
-    s: 0,
-    e: source.length,
-    t: source,
-  });
+  await r.select(0, source, [
+    { i: 0, layer: 1, s: 0, e: source.length, t: source },
+  ]);
+  assert.deepEqual(r.doc.insights.chat[0].refs, [{ i: 0, s: 0, t: source }]);
   assert.equal(r.doc.insights.chat[0].targetLanguage, "fr");
   assert.match(r.doc.insights.chat[0].q, /法文/);
   assert.equal(r.doc.insights.chat[0].a, "Première phrase.");
@@ -277,5 +283,65 @@ test("Shared processing bar presents both endpoints and identifies estimates wit
     assert.ok(html.includes("width:" + v + "%"));
     assert.ok(html.includes(">" + (v > 0 && v < 100 ? "約 " : "") + v + "%<"));
     assert.doesNotMatch(html, /indeterminate/);
+  }
+});
+test("While an earlier version is open in another tab, the page says so and does not look busy", async () => {
+  const app = src("app"),
+    start = app.slice(
+      app.indexOf("async function connect("),
+      app.indexOf("queueMicrotask(startLibrary)"),
+    );
+  // The browser can tell about the other tab before or after 180 ms.
+  for (const early of [true, false]) {
+    const busy = new Set(),
+      said = [];
+    let later, blocked, open;
+    const begin = Function(
+      "Catalog",
+      "setTimeout",
+      "clearTimeout",
+      "localTask",
+      "Shelf",
+      `let db = null, translationLanguage;
+      const nothing = () => null, readPreference = nothing,
+        savePreference = nothing, updateProfileTitle = nothing,
+        aiLabel = nothing, adoptWorks = nothing, repairLibrary = nothing,
+        Translation = {language: nothing}, location = {search: ""};
+      ${start}
+      return startLibrary`,
+    )(
+      {
+        open(current, tell) {
+          blocked = tell;
+          return new Promise((done) => (open = done));
+        },
+      },
+      (fn) => (later = fn),
+      () => (later = null),
+      (id) => {
+        const end = () => busy.delete(id);
+        busy.add(id);
+        return { stop: end, done: end };
+      },
+      {
+        init() {},
+        message: (text) => said.push(text),
+        refresh: async () => said.push("the papers"),
+      },
+    );
+    const started = begin();
+    if (!early) later();
+    assert.equal(busy.size, early ? 0 : 1);
+    blocked();
+    later?.();
+    assert.equal(busy.size, 0);
+    assert.deepEqual(said, [
+      "請先關閉其他開著舊版網站的分頁，論文會自動載入。",
+    ]);
+    // The other tab was closed.
+    open({});
+    await started;
+    assert.equal(said.at(-1), "the papers");
+    assert.equal(busy.size, 0);
   }
 });

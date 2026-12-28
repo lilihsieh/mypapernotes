@@ -44,6 +44,7 @@ const Gemini = (() => {
     ),
     MODEL: T("目前無法使用 Gemini 3.5 Flash-Lite，已停止請求。"),
     EXPIRED: T("連線已失效，請重新連接 Gemini。"),
+    ENDED: T("Gemini 連線已中斷或換了金鑰，進行中的工作已停止。"),
     BAD_REQUEST: T(
       "Gemini 未接受這次請求。請確認專案可用免費方案，或縮短選取的內容。",
     ),
@@ -64,16 +65,89 @@ const Gemini = (() => {
     SESSION: T("網站未能建立加密連線。請重新整理後再試。"),
     UPSTREAM: T("網站未收到預期的回應。請重新整理後再連接。"),
   };
+  // ---- The connection. All tabs share a remembered key. Without that, a key
+  // belongs to one tab and has a time limit. Disconnecting in any tab starts a
+  // new "round", and keys from another round do not count any more.
+  const tab = () => sessionStorage,
+    browser = () => localStorage,
+    roundName = id + ".round";
+  const running = new Set();
   let auth = null,
-    paused = false;
-  try {
-    auth = JSON.parse(sessionStorage.getItem(id) || localStorage.getItem(id));
-    paused = sessionStorage.getItem(id + ".pause") === "yes";
-  } catch {}
+    paused = false,
+    timer = 0,
+    changed = null,
+    told = true; // the page is not there yet
+  // Undefined means that this browser does not let the site store anything.
+  function read(store, name = id) {
+    let text;
+    try {
+      text = store().getItem(name);
+    } catch {
+      return;
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      return {}; // a damaged entry
+    }
+  }
+  // Tells whether the entry really is stored, or really is gone.
+  function write(store, value, name = id) {
+    const text = value ? JSON.stringify(value) : null;
+    try {
+      if (text) store().setItem(name, text);
+      else store().removeItem(name);
+      return store().getItem(name) === text;
+    } catch {
+      return false;
+    }
+  }
+  function round() {
+    const now = read(browser, roundName);
+    return typeof now === "string" ? now : "";
+  }
+  function use(next) {
+    auth = next;
+    clearTimeout(timer);
+    // The key is removed on time, even when nobody touches this tab.
+    if (auth?.expires)
+      timer = setTimeout(check, auth.expires - Date.now() + 1000);
+  }
+  function stopWork() {
+    for (const work of running) work.abort(failure("ENDED"));
+    pause(false);
+  }
+  // Whoever asked for the connection may be drawing the page right now.
+  function tell() {
+    if (told) return;
+    told = true;
+    queueMicrotask(() => {
+      told = false;
+      changed?.();
+    });
+  }
+  // Follows what happened in other tabs, and removes every copy of a key that
+  // does not count any more.
+  function check() {
+    const now = round(),
+      good = (a) =>
+        !!a?.session &&
+        (a.round || "") === now &&
+        (a.remembered === true || a.expires > Date.now()),
+      own = auth && !auth.remembered ? auth : read(tab),
+      shared = read(browser),
+      kept = good(shared) && shared.remembered === true;
+    if (own && !good(own)) write(tab, null);
+    if (shared && !kept) write(browser, null);
+    const next = good(own) ? own : kept ? shared : null,
+      same = next?.session === auth?.session;
+    if (auth && !same) stopWork();
+    if (next !== auth) use(next);
+    if (!same) tell();
+  }
   function active() {
-    return Boolean(
-      auth?.session && (auth.remembered || auth.expires > Date.now()),
-    );
+    check();
+    return !!auth;
   }
   function pause(flag) {
     paused = flag;
@@ -81,14 +155,36 @@ const Gemini = (() => {
       sessionStorage.setItem(id + ".pause", flag ? "yes" : "no");
     } catch {}
   }
+  // The reader disconnects. That counts for all tabs of this browser.
   function forget() {
-    auth = null;
-    pause(false);
-    try {
-      sessionStorage.removeItem(id);
-      localStorage.removeItem(id);
-    } catch {}
+    write(browser, crypto.randomUUID(), roundName);
+    write(browser, null);
+    write(tab, null);
+    stopWork();
+    use(null);
   }
+  // This key was refused. Another tab may have connected with a new one by now.
+  function drop(session) {
+    if (!session) return;
+    for (const store of [tab, browser])
+      if (read(store)?.session === session) write(store, null);
+    if (auth?.session !== session) return;
+    stopWork();
+    use(null);
+    check();
+    tell();
+  }
+  check();
+  told = false;
+  try {
+    paused = sessionStorage.getItem(id + ".pause") === "yes";
+  } catch {}
+  // Other tabs, a page that comes back from the history, and one that slept.
+  globalThis.addEventListener?.("storage", ({ key }) => {
+    if (!key || key.startsWith(id)) check();
+  });
+  for (const name of ["pageshow", "visibilitychange"])
+    globalThis.addEventListener?.(name, check);
   function failure(code) {
     if (typeof code !== "string" || !Object.hasOwn(errors, code))
       code = "UPSTREAM";
@@ -124,8 +220,10 @@ const Gemini = (() => {
   // The same request checks as the server, with the key going straight to Google.
   async function askInTab(data, signal) {
     const { askGemini, ttl } = await import("./gemini-core.mjs");
-    signal.throwIfAborted();
     const connecting = data.action === "connect";
+    // The last moment before the key and the text leave this browser.
+    if (!connecting) check();
+    signal.throwIfAborted();
     const response = await askGemini(
       data,
       connecting ? data.key : data.session,
@@ -136,14 +234,31 @@ const Gemini = (() => {
       ? Response.json({ session: data.key, expires: Date.now() + ttl })
       : response;
   }
+  // A request also stops when the connection ends, whichever tab ended it.
   async function request(data, signal, progress) {
-    if (data.action !== "connect") {
-      if (!active()) {
-        forget();
-        throw failure("EXPIRED");
-      }
+    const connecting = data.action === "connect";
+    signal.throwIfAborted();
+    if (!connecting) {
+      if (!active()) throw failure("EXPIRED");
       data.session = auth.session;
     }
+    const work = new AbortController(),
+      stop = () => work.abort(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    if (!connecting) running.add(work);
+    try {
+      return await send(data, work.signal, progress);
+    } catch (error) {
+      // Not every browser passes the reason on.
+      if (work.signal.aborted && typeof error.code !== "string")
+        throw work.signal.reason;
+      throw error;
+    } finally {
+      running.delete(work);
+      signal.removeEventListener("abort", stop);
+    }
+  }
+  async function send(data, signal, progress) {
     let response;
     try {
       response = direct
@@ -167,7 +282,7 @@ const Gemini = (() => {
       response.redirected ||
       (response.status >= 300 && response.status < 400)
     ) {
-      forget();
+      drop(data.session);
       throw failure("LOGIN");
     }
     let result;
@@ -184,7 +299,7 @@ const Gemini = (() => {
         (response.ok &&
           response.headers.get("content-type")?.includes("text/html"))
       ) {
-        forget();
+        drop(data.session);
         throw failure("LOGIN");
       }
       if ([408, 504, 524].includes(response.status)) throw failure("TIMEOUT");
@@ -203,13 +318,15 @@ const Gemini = (() => {
     }
     if (!result || typeof result !== "object") throw failure("UPSTREAM");
     if (!response.ok || result.error) {
-      if (["LOGIN", "EXPIRED", "KEY"].includes(result.error)) forget();
+      if (["LOGIN", "EXPIRED", "KEY"].includes(result.error))
+        drop(data.session);
       if (result.error === "QUOTA") pause(true);
       throw failure(result.error);
     }
     if (paused && data.action !== "connect") pause(false);
     return result;
   }
+  // Tells whether the key is remembered. Some browsers refuse to store it.
   async function connect(key, confirmFree, signal, remember) {
     if (!confirmFree) throw failure("FREE");
     key = key
@@ -226,17 +343,17 @@ const Gemini = (() => {
     signal.throwIfAborted();
     if (!result.session || !(result.expires > Date.now()))
       throw failure("EXPIRED");
-    const remembered = direct && remember;
-    auth = remembered
-      ? { session: result.session, remembered }
-      : { session: result.session, expires: result.expires };
-    pause(false);
-    try {
-      (remembered ? localStorage : sessionStorage).setItem(
-        id,
-        JSON.stringify(auth),
-      );
-    } catch {}
+    const { session, expires } = result,
+      shared = { session, round: round(), remembered: true };
+    // No copy of an earlier key stays behind.
+    write(tab, null);
+    write(browser, null);
+    stopWork();
+    const kept = !!(direct && remember) && write(browser, shared);
+    if (!kept) write(browser, null);
+    use(kept ? shared : { session, round: shared.round, expires });
+    if (!kept) write(tab, auth);
+    return kept;
   }
   function examples(paper, keys) {
     const byField = keys.map((field) =>
@@ -252,11 +369,25 @@ const Gemini = (() => {
       for (let list of byField) if (list[n]) parts.push(list[n]);
     return unique(parts);
   }
+  // The service reads at most this much in one passage. Longer ones become
+  // several, and each keeps its own place in the paper.
+  const longest = 2200;
+  const pieces = (p) =>
+    p.t.length <= longest
+      ? [p]
+      : Evidence.split(p.t, longest).map(({ s, t }) => ({
+          ...p,
+          s: p.s + s,
+          t,
+        }));
   function unique(parts) {
     const kept = [];
     let length = 0;
-    for (let p of parts) {
-      if (!p.t.trim() || kept.some((x) => p.i === x.i && p.s === x.s)) continue;
+    for (let p of parts.flatMap(pieces)) {
+      const again = kept.some(
+        (x) => p.i === x.i && p.s === x.s && p.t.length <= x.t.length,
+      );
+      if (!p.t.trim() || again) continue;
       if (length + p.t.length > 32000 || kept.length >= 65) break;
       kept.push(p);
       length += p.t.length;
@@ -427,6 +558,7 @@ const Gemini = (() => {
     brief,
     translate,
     retryDelay,
+    watch: (fn) => (changed = fn),
     paused: () => paused,
     expires: () => auth?.expires,
     remembered: () => Boolean(auth?.remembered),
@@ -440,10 +572,14 @@ function readPreference(name, scope = "localStorage") {
     return null;
   }
 }
+// Tells whether the browser stored it.
 function savePreference(name, value) {
   try {
     window.localStorage.setItem(name, value);
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function aiActions() {
@@ -488,8 +624,8 @@ function settingsAI(pending = null) {
     '</small></div><input aria-label="' +
     T("自動整理研究卡") +
     '" type=checkbox role=switch ' +
-    (aiAuto ? "checked" : "") +
-    ' onchange="aiAuto=this.checked;savePreference(&quot;margin.geminiAuto&quot;,aiAuto?&quot;on&quot;:&quot;off&quot;)"></div>';
+    (autoOn() ? "checked" : "") +
+    ' onchange="setAuto(this.checked)"></div>';
   const intro =
     '<div class="ai-intro"><div class="row spread"><b>' +
     I("sparkles") +
@@ -536,8 +672,10 @@ function settingsAI(pending = null) {
       T("我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。") +
       "</span></label>" +
       (Gemini.direct
-        ? '<label class="gem-check"><input id="rememberKey" type="checkbox" checked><span>' +
-          T("在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。") +
+        ? '<label class="gem-check"><input id="rememberKey" type="checkbox"' +
+          (readPreference("margin.geminiRemember") === "on" ? " checked" : "") +
+          "><span>" +
+          T("在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請不要勾選。") +
           "</span></label>"
         : "");
   modal(
@@ -551,7 +689,7 @@ function settingsAI(pending = null) {
       "</div><small class=gem-note>" +
       (Gemini.direct
         ? T(
-            "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。",
+            "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。中斷連線後，其他分頁也會停止使用。",
           )
         : T("金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。")) +
       T("請勿提交機密或個人資料。") +
@@ -616,6 +754,27 @@ async function oldModelCache(remove) {
       : "";
   if (remove) work.done(T("已移除舊版模型快取"));
 }
+// The connection ended or changed without a click here: in another tab, or
+// because its time was up. Running work has stopped with a message of its own.
+Gemini.watch(() => {
+  aiEnabled = Gemini.active();
+  if (!aiEnabled && doc)
+    clearTranslationQueue(T("翻譯已暫停，請確認 Gemini 連線和額度後重試。"));
+  if (Shelf.isHome() || !doc) {
+    aiLabel();
+    Shelf.changed();
+  } else {
+    refreshAssistant();
+    if (!mode && !raw) {
+      const where = visiblePosition();
+      draw();
+      restorePosition(where);
+    }
+  }
+  // Nobody loses a key that is being typed.
+  if (d.open && d.className === "gemini-settings" && !$("#gemKey")?.value)
+    settingsAI(aiPending);
+});
 function disableAI() {
   if (aiJob) return toast(T("請先停止目前的工作。"));
   Gemini.forget();
@@ -648,12 +807,13 @@ async function activateAI() {
   }
   let key = field.value.trim();
   const remember = $("#rememberKey")?.checked;
+  let kept = false;
   field.disabled = true;
   const ok = await aiRun(
     "setup",
     async (job) => {
       aiProgress(T("驗證金鑰與模型權限…"), 0.15, true);
-      await Gemini.connect(key, true, job.signal, remember);
+      kept = await Gemini.connect(key, true, job.signal, remember);
       aiEnabled = true;
     },
     false,
@@ -669,7 +829,14 @@ async function activateAI() {
   if (doc && !Shelf.isHome() && !mode && !raw) draw();
   aiPending = null;
   if ($("#setupActions")) d.close();
-  toast(T("已連接 Gemini 3.5 Flash-Lite。"));
+  // The next form starts with the same choice.
+  if (Gemini.direct)
+    savePreference("margin.geminiRemember", remember ? "on" : "off");
+  toast(
+    remember && !kept
+      ? T("已連接。這個瀏覽器無法記住金鑰，所以只在這個分頁有效。")
+      : T("已連接 Gemini 3.5 Flash-Lite。"),
+  );
   if (typeof pending === "function") pending();
   else if (!Shelf.isHome()) autoPaper();
 }

@@ -69,7 +69,8 @@ export async function handle(request, call = fetch) {
     },
   });
 }
-export function createReader() {
+// "call" asks Google. A test can put something else in its place.
+export function createReader(call = fetch) {
   return createServer(async (req, res) => {
     const ctrl = new AbortController();
     res.on("close", () => {
@@ -106,7 +107,7 @@ export function createReader() {
         body,
         signal: ctrl.signal,
       });
-      const response = await handle(request);
+      const response = await handle(request, call);
       res.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body) await pipeline(Readable.fromWeb(response.body), res);
       else res.end();

@@ -71,7 +71,8 @@ test("No Chinese is left in the scripts without a translation", () => {
     "flow.js": "圖 表 關鍵詞 關鍵字",
     "gemini.js": "摘 要",
     "paper-map.js": "萬",
-    "related.js": "摘 要",
+    "related.js":
+      "摘 要 摘要 前言 緒論 绪论 目錄 目录 大學 大学 學院 学院 研究所 學系 学系 論文 论文",
   };
   for (const name of scripts) {
     const rest = read(name)

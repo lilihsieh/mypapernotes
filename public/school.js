@@ -47,8 +47,49 @@ const School = (() => {
       Object.entries(details).filter(([, value]) => value),
     ).toString();
   }
+  // A link that starts with http has no encryption: others on the network could
+  // see which paper is opened, or show a false sign-in page. Such a link is
+  // only used after the reader agreed to it.
+  const isPlain = (link) => /^http:/i.test(link || "");
+  // The same address with encryption. Nobody knows whether the school offers
+  // it, so it is never taken for granted.
+  function encrypted(link) {
+    const [before, after] = link.split("$@"),
+      url = new URL(before);
+    url.protocol = "https:";
+    // The port of an address without encryption never speaks https.
+    url.port = "";
+    return url.href + (after === undefined ? "" : "$@" + after);
+  }
+  // Encrypted links come first. One without encryption is followed by the same
+  // address with it, for the reader to try.
+  function arrange(links) {
+    const twins = links.filter(isPlain).map(encrypted),
+      sure = links.filter((link) => !isPlain(link) && !twins.includes(link));
+    return [
+      ...new Set([
+        ...sure,
+        ...links.filter(isPlain).flatMap((link) => [link, encrypted(link)]),
+      ]),
+    ];
+  }
+  // Parameters that name the library or its way to sign in. Anything else in a
+  // pasted address may be a ticket or belong to one visit, and is left out.
+  const lasting =
+    /^(?:auth|authtype|custid|groupid|profile|profid|institution|inst|vid|domain|tenant)$/i;
+  function kept(search) {
+    const all = [...new URLSearchParams(search)],
+      some = all.filter(
+        ([name, value]) => lasting.test(name) && /^[\w.,:-]{1,40}$/.test(value),
+      );
+    return {
+      text: some.map(([name, value]) => name + "=" + value).join("&"),
+      cut: some.length < all.length,
+    };
+  }
   // People can paste a sign-in link, or the address of any paper or search
-  // that they opened through their library.
+  // that they opened through their library. The link is put together again from
+  // its known parts. "cut" tells that something else was left out.
   function readLink(text) {
     let url;
     try {
@@ -57,15 +98,32 @@ const School = (() => {
     } catch {
       return null;
     }
-    const { hostname: host, href, origin, pathname: path } = url,
-      port = url.port ? ":" + url.port : "";
+    const { hostname: host, origin, search } = url,
+      port = url.port ? ":" + url.port : "",
+      // Some servers write the number of a visit into the path: /login;id=123
+      path = url.pathname.replace(/;[^/]*/g, ""),
+      personal = !!(url.username || url.password) || path !== url.pathname;
     if (!host.includes(".")) return null;
-    const athens = href.match(
-      /^https:\/\/go\.openathens\.net\/redirector\/[^?#/]+/i,
-    );
-    if (athens) return { links: [athens[0] + "?url=$@"] };
-    const target = href.match(/^(.*?[?&]q?url=)(?:https?(?::|%3a)|$)/i);
-    if (target && !publishers.test(host)) return { links: [target[1] + "$@"] };
+    const athens =
+      /^go\.openathens\.net$/i.test(host) &&
+      path.match(/^\/redirector\/([\w.-]+)/i);
+    if (athens)
+      return {
+        links: ["https://" + host + "/redirector/" + athens[1] + "?url=$@"],
+        cut: personal,
+      };
+    const target = search.match(/[?&](q?url)=(?:https?(?::|%3a)|$)/i);
+    if (target && !publishers.test(host)) {
+      // Known sign-in pages have short names. A long part is a ticket.
+      if (path.split("/").some((part) => part.length > 40)) return null;
+      const { text, cut } = kept(search.slice(0, target.index));
+      return {
+        links: arrange([
+          origin + path + "?" + (text && text + "&") + target[1] + "=$@",
+        ]),
+        cut: cut || personal,
+      };
+    }
     // ieeexplore-ieee-org.ezproxy.school.edu is IEEE seen through the school.
     const inside =
       host.match(
@@ -78,33 +136,39 @@ const School = (() => {
       const plainHost = url.protocol + "//" + inside + port + "/login?url=$@",
         ownHost = url.protocol + "//login." + inside + port + "/login?url=$@";
       return {
-        links:
+        links: arrange(
           url.protocol === "https:" && !/\.idm\.oclc\.org$/i.test(inside)
             ? [ownHost, plainHost]
             : [plainHost, ownHost],
+        ),
       };
     }
     if (publishers.test(host)) return { direct: true };
-    const view = url.searchParams.get("vid");
+    const { text: names, cut } = kept(search),
+      view = new URLSearchParams(names).get("vid");
     if (view && /\/(?:discovery|openurl|primo-explore)\b/i.test(path)) {
       const place =
-        url.searchParams.get("institution") || view.split(":")[0].split("-")[0];
+        new URLSearchParams(names).get("institution") ||
+        view.split(":")[0].split("-")[0];
       return {
-        links: [
+        links: arrange([
           origin +
             (/primo-explore/i.test(path) ? "/primo-explore" : "/discovery") +
             "/openurl?" +
             new URLSearchParams({ institution: place, vid: view }),
-        ],
+        ]),
       };
     }
     if (/\.on\.worldcat\.org$/i.test(host))
-      return { links: [origin + "/atoztitles/link"] };
+      return { links: arrange([origin + "/atoztitles/link"]) };
     if (
       /\/openurl(?:\/|$)|\/uresolver\/|\/sfx|^\/resolver$/i.test(path) ||
       /\.search\.serialssolutions\.com$|^sfx[\w-]*\./i.test(host)
     )
-      return { links: [origin + path] };
+      return {
+        links: arrange([origin + path + (names && "?" + names)]),
+        cut: personal,
+      };
     return null;
   }
   // The part of an address that belongs to one school alone. Many libraries are
@@ -164,16 +228,27 @@ const School = (() => {
       .map(([s]) => s);
   }
 
+  const linkOf = (school) =>
+    school?.links ? school.links[school.at || 0] || school.links[0] : "";
   function current() {
     try {
       const school = JSON.parse(readPreference(setting));
-      return school?.direct || school?.links?.length ? school : null;
+      if (school?.direct) return school;
+      if (!school?.links?.length) return null;
+      const link = linkOf(school),
+        links = arrange(school.links);
+      if (links.join() === school.links.join()) return school;
+      // Chosen in an earlier version, which also used links without encryption.
+      return { ...school, links, at: isPlain(link) ? 0 : links.indexOf(link) };
     } catch {
       return null;
     }
   }
-  const linkOf = (school) =>
-    school?.links ? school.links[school.at || 0] || school.links[0] : "";
+  // Whether papers may be opened with the chosen link without asking first.
+  function ready() {
+    const school = current();
+    return !!school && (!isPlain(linkOf(school)) || school.agreed === true);
+  }
   function hostOf(link) {
     try {
       return new URL(link.replace("$@", "")).hostname;
@@ -218,10 +293,9 @@ const School = (() => {
     );
   }
   async function open(work, name = work.title) {
-    const school = current();
-    if (!school) return dialog(work);
+    if (!ready()) return dialog(work);
     const tab = waitingTab(),
-      link = linkOf(school);
+      link = linkOf(current());
     // Only a sign-in page has to know the publisher's own address.
     const target = link.includes("$@")
       ? await Related.publisher(work)
@@ -232,7 +306,7 @@ const School = (() => {
   }
   // Searching the publisher's site as a member of the school.
   function searchIEEE(text) {
-    const link = linkOf(current()),
+    const link = ready() ? linkOf(current()) : "",
       address =
         "https://ieeexplore.ieee.org/search/searchresult.jsp?" +
         new URLSearchParams({ queryText: text });
@@ -245,7 +319,7 @@ const School = (() => {
       if (!reply.ok) throw Error(T("無法載入學校清單。"));
       schools = (await reply.json()).map(([name, ...links]) => ({
         name,
-        links,
+        links: arrange(links),
       }));
     }
     return schools;
@@ -285,6 +359,9 @@ const School = (() => {
         case "direct":
           choose({ direct: true });
           return dialog(work);
+        case "agree":
+          choose({ ...school, agreed: true });
+        // falls through
         case "open":
           d.close();
           if (work) Finder.openAtSchool(work);
@@ -294,6 +371,7 @@ const School = (() => {
           choose({
             ...school,
             at: ((school.at || 0) + 1) % school.links.length,
+            agreed: false,
           });
           return dialog(work);
         case "change":
@@ -305,7 +383,22 @@ const School = (() => {
       }
     };
     const input = box.querySelector("input");
-    if (!input) return box.querySelector('[data-school="open"]').focus();
+    if (!input) {
+      box.querySelector(".school-actions button").focus();
+      // The list may have an encrypted link by now for a school that was
+      // chosen with one that is not.
+      if (isPlain(school.links?.[0]))
+        load().then(
+          (list) => {
+            const known = list.find((s) => s.name === school.name);
+            if (!known || isPlain(known.links[0]) || !box.isConnected) return;
+            choose(known);
+            dialog(work);
+          },
+          () => {},
+        );
+      return;
+    }
     const results = box.querySelector(".school-results");
     let turn = 0;
     input.oninput = async () => {
@@ -328,14 +421,19 @@ const School = (() => {
                 E(s.name) +
                 "</strong><small>" +
                 (pasted?.links && !n
-                  ? T("使用你貼上的網址")
+                  ? T("使用你貼上的網址：{0}", E(s.links[0].replace("$@", "…")))
                   : E(hostOf(s.links[0]))) +
                 "</small>",
               "school-offer",
               n,
             ),
           )
-          .join("") ||
+          .join("") +
+          (pasted?.cut
+            ? "<small>" +
+              T("網址裡可能只在這次登入有效的部分已經去掉，不會儲存。") +
+              "</small>"
+            : "") ||
         "<p>" +
           (!list
             ? T("目前無法載入學校清單，請確認網路。")
@@ -375,7 +473,14 @@ const School = (() => {
     );
   }
   function chosen(school, work) {
-    const many = school.links?.length > 1;
+    const many = school.links?.length > 1,
+      plain = isPlain(linkOf(school)),
+      next = many && school.links[((school.at || 0) + 1) % school.links.length],
+      another = button(
+        "next",
+        "link-2",
+        plain && !isPlain(next) ? T("改用加密連結試試") : T("改用另一個連結"),
+      );
     return (
       '<div class="school-now">' +
       I("library") +
@@ -387,25 +492,35 @@ const School = (() => {
             "在 IEEE 網站可以按「Institutional Sign In」（機構登入），再選學校。",
           )
         : E(hostOf(linkOf(school)))) +
-      '</small></div></div><div class="school-actions">' +
-      button(
-        "open",
-        "external-link",
-        work ? T("打開這篇論文") : T("打開一篇 IEEE 論文試試"),
-        "green",
-      ) +
+      "</small></div></div>" +
+      (plain
+        ? '<p class="school-plain">' +
+          T(
+            "這個學校連結沒有加密（網址是 http 開頭）。同一個網路上的人可能看得到你要讀哪篇論文，也可能換成假的登入頁。輸入密碼前，請確認登入頁的網址是 https 開頭。",
+          ) +
+          "</p>"
+        : "") +
+      '<div class="school-actions">' +
+      (plain && !school.agreed
+        ? button("agree", "external-link", T("仍要打開"))
+        : button(
+            "open",
+            "external-link",
+            work ? T("打開這篇論文") : T("打開一篇 IEEE 論文試試"),
+            "green",
+          )) +
       button("change", "search", T("更換學校")) +
       button("remove", "x", T("移除"), "danger-text") +
       "</div>" +
       (many
         ? '<div class="school-other"><p>' +
           T(
-            "打不開登入頁嗎？這間學校有 {0} 個連結，目前用第 {1} 個。",
+            "打不開登入頁嗎？這間學校有 {0} 個連結，目前用第 {1} 個。都打不開時，請按「更換學校」，貼上你從圖書館網站打開 IEEE 論文後的網址。",
             school.links.length,
             (school.at || 0) + 1,
           ) +
           "</p>" +
-          button("next", "link-2", T("改用另一個連結")) +
+          another +
           "</div>"
         : school.direct
           ? ""
@@ -425,6 +540,7 @@ const School = (() => {
     readLink,
     find,
     current,
+    ready,
     open,
     searchIEEE,
     dialog,

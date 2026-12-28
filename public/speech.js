@@ -198,11 +198,16 @@ const ParagraphSpeech = (() => {
       };
       u.onerror = (event) => {
         if (!current()) return;
+        // The device cannot read this paragraph, so the bundled voice will.
         if (
           output === engine &&
           session.fallbackLang &&
           !["not-allowed", "canceled", "interrupted"].includes(event.error)
-        ) {
+        )
+          session.bundled = true;
+        // An error can arrive late. Nothing is heard until the reader goes on.
+        if (session.state === "paused") return detach();
+        if (session.bundled && output === engine) {
           detach();
           output = fallback;
           session.state = "loading";
@@ -233,6 +238,10 @@ const ParagraphSpeech = (() => {
     }
     function begin(session, attempt = 0) {
       if (active !== session || session.state === "paused") return;
+      if (session.bundled) {
+        output = fallback;
+        return play();
+      }
       let voices = [];
       try {
         if (engine && Utterance) voices = engine.getVoices();

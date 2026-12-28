@@ -1,6 +1,19 @@
 // Paper-specific state stays with the existing IndexedDB document.
 let aiEnabled = Gemini.active(),
-  aiAuto = readPreference("margin.geminiAuto") !== "off";
+  aiAuto = readPreference("margin.geminiAuto") !== "off",
+  autoKept = true;
+// Another tab may have moved the switch. When this browser cannot store it, the
+// choice still counts in this tab.
+function autoOn() {
+  const stored = autoKept && readPreference("margin.geminiAuto");
+  if (stored) aiAuto = stored !== "off";
+  return aiAuto;
+}
+function setAuto(on) {
+  aiAuto = on;
+  autoKept = savePreference("margin.geminiAuto", on ? "on" : "off");
+  if (!autoKept) toast(T("瀏覽器無法儲存這項設定，只在這個分頁有效。"));
+}
 let aiJob = null,
   aiError = "",
   aiDraft = "",
@@ -15,9 +28,11 @@ const aiSuggestions = [
   T("這篇研究的主要發現是什麼？"),
   T("研究有哪些限制？"),
 ];
-const hasText = () => doc.parts.some((p) => p[1].trim().length > 8);
+// A page of a scan has no text, or only a few letters such as its number.
+const readable = (part) => part[1].trim().length >= 8;
+const hasText = () => doc.parts.some(readable);
 const missingPages = () =>
-  doc.parts.flatMap((p, i) => (p[1].trim().length < 8 ? [i] : []));
+  doc.parts.flatMap((p, i) => (readable(p) ? [] : [i]));
 function aiModeSwitch() {
   return (
     '<div class="row ai-switch">' +
@@ -172,17 +187,18 @@ function aiOpen() {
   aiLabel();
   autoPaper();
 }
+// Tells whether the open paper may be sent although nobody asked for it now.
+const mayStart = () =>
+  !Shelf.isHome() &&
+  autoOn() &&
+  aiEnabled &&
+  Gemini.active() &&
+  !Gemini.paused() &&
+  !aiJob &&
+  !!doc &&
+  !doc.insights?.complete;
 function autoPaper() {
-  if (
-    !Shelf.isHome() &&
-    aiAuto &&
-    aiEnabled &&
-    !Gemini.paused() &&
-    !aiJob &&
-    doc &&
-    !doc.insights?.complete
-  )
-    analyzePaper();
+  if (mayStart()) analyzePaper();
 }
 function aiErrorBox() {
   return aiError
@@ -366,8 +382,9 @@ function aiSummary(paper, k) {
   if (a) return [a.text, a.refs[0]?.i ?? -1];
   return extract(fields[k][2], paper);
 }
-async function analyzePaper(reset = false, only = -1) {
-  if (!aiEnabled) return settingsAI(() => analyzePaper(reset, only));
+// "asked" tells whether the reader pressed a button for this.
+async function analyzePaper(asked = false, only = -1) {
+  if (!aiEnabled) return settingsAI(() => analyzePaper(asked, only));
   if (aiJob) return toast(T("請先停止進行中的工作。"));
   const paper = doc;
   if (
@@ -376,7 +393,8 @@ async function analyzePaper(reset = false, only = -1) {
     (!hasText() || missingPages().length > doc.parts.length / 2)
   ) {
     let ok = await scanPages();
-    if (!ok || paper !== doc) return;
+    // Reading a scan takes minutes, and the reader may have changed a setting.
+    if (!ok || paper !== doc || (!asked && !mayStart())) return;
   }
   if (!hasText()) return toast(T("未讀到本文，請先辨識掃描頁。"));
   if (tab !== 0) side(0);
@@ -423,8 +441,16 @@ async function analyzePaper(reset = false, only = -1) {
       toast(T("{0}已完成 · {1} / {2}", label, keys.length, keys.length));
   });
 }
+// Gemini gets at most this much of the research interest. The answer is kept
+// with exactly the part that was sent, so that it is found again.
+const topicLimit = 400;
+function topicSent(text = topic) {
+  const part = text.slice(0, topicLimit);
+  // Never cut a character in two.
+  return /[\uD800-\uDBFF]$/.test(part) ? part.slice(0, -1) : part;
+}
 async function relatePaper() {
-  const focus = topic.slice(0, 400);
+  const focus = topicSent();
   aiRoute(() =>
     aiRun("relation", async (job) => {
       aiProgress(T("挑選相關段落…"), 0.05, true);
@@ -442,7 +468,8 @@ async function relatePaper() {
   );
 }
 function aiSources(refs) {
-  if (!refs?.length) return "";
+  refs = (refs || []).filter((c) => Records.source(doc, c));
+  if (!refs.length) return "";
   return (
     '<div class="ai-sources">' +
     refs
@@ -503,7 +530,7 @@ function aiResearch() {
     !aiJob && missingPages().length
       ? '<div class="ai-alert">' +
         T("{0} 頁沒有可讀文字。", missingPages().length) +
-        B("scan-text", T("辨識掃描頁"), "scanPages(true)") +
+        B("scan-text", T("辨識掃描頁"), "readScans()") +
         "</div>"
       : "";
   let top =
@@ -618,7 +645,7 @@ function aiResearch() {
 function quoteCard() {
   const rows = (doc.insights?.quotes || [])
     .map((q, n) => [q, n])
-    .filter(([q]) => doc.parts[q.i]?.[1].slice(q.s, q.s + q.t.length) === q.t);
+    .filter(([q]) => Records.source(doc, q));
   if (!rows.length) return "";
   return (
     '<details data-field="quotes" open><summary><span class=badge>' +
@@ -655,13 +682,18 @@ function quoteCard() {
 }
 function aiConnection() {
   let r = doc.insights?.relation;
-  if (r?.focus === topic)
+  if (r?.focus === topicSent())
     return (
       "<div class=ai-relation><b>" +
       T("延伸想法 · 待驗證") +
       "</b><div class=break>" +
       E(r.text) +
       "</div>" +
+      (topic.length > topicLimit
+        ? "<small>" +
+          T("研究方向太長，這裡只用了前 {0} 字。", topicLimit) +
+          "</small>"
+        : "") +
       aiSources(r.refs) +
       B("sparkles", T("重新分析"), "relatePaper()", "ai-mini") +
       "</div>"
@@ -729,6 +761,15 @@ function aiChat() {
               E(h.a) +
               (h.targetLanguage ? "</span>" : "") +
               "</div>" +
+              (h.loose
+                ? '<small class="ai-loose">' +
+                  (h.refs?.length
+                    ? T(
+                        "無法確定選取的文字對應哪一段原文，下面是相關的段落，請自行核對。",
+                      )
+                    : T("無法確定選取的文字對應哪一段原文，所以沒有標出處。")) +
+                  "</small>"
+                : "") +
               aiSources(h.refs) +
               '<div class="row ai-tools">' +
               B("copy", T("複製"), "copyAnswer(" + i + ")") +
@@ -764,23 +805,25 @@ function clearChat() {
     side(2);
   }
 }
-function noteAnswer(i) {
+async function noteAnswer(i) {
   const h = aiData().chat[i];
-  const ranges = h.refs
+  const places = h.refs
     .map((c) => ({ i: c.i, layer: 1, s: c.s, e: c.s + c.t.length, t: c.t }))
     .filter((r) => Annotations.valid(doc, r));
+  // A passage that is only related must not look like the source of the note.
+  const ranges = h.loose ? [] : places;
   doc.notes.unshift({
-    i: ranges[0]?.i ?? page,
+    i: places[0]?.i ?? page,
     ranges,
     color: "sky",
     quote: Annotations.quote(ranges),
     t:
-      T("[AI] {0}\n{1}\n依據：", h.q, h.a) +
-      h.refs.map((c) => pageName(c.i)).join(T("、")),
+      (h.loose
+        ? T("[AI] {0}\n{1}\n相關段落，不一定是出處：", h.q, h.a)
+        : T("[AI] {0}\n{1}\n依據：", h.q, h.a)) +
+      (h.refs.map((c) => pageName(c.i)).join(T("、")) || T("無")),
   });
-  save();
-  refreshInk();
-  toast(T("已加入這篇論文的筆記。"));
+  if (await inkChanged()) toast(T("已加入這篇論文的筆記。"));
 }
 async function copyAnswer(i) {
   const h = aiData().chat[i];
@@ -813,14 +856,12 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
         prior = data.chat[0];
       let question = q,
         refs,
-        history;
+        history,
+        loose = false;
       if (selectedInfo) {
-        refs = Evidence.selection(
-          doc,
-          selectedInfo.i,
-          selectedInfo.t,
-          selectedInfo.range,
-        );
+        const place = Evidence.selection(doc, selectedInfo, flow.blocks);
+        refs = place.refs;
+        loose = !place.exact;
         question = T(
           "請用白話繁體中文解釋「{0}」在論文中的意思，保留英文術語。",
           selectedInfo.t.slice(0, 1300),
@@ -833,11 +874,15 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
           );
         if (follow)
           history = prior.q.slice(0, 270) + "\n" + prior.a.slice(0, 560);
+        // An earlier selection can be long. It must not push out what belongs
+        // to this question, so it comes last.
         refs = [
-          ...(follow ? prior.refs.slice(0, 3) : []),
           ...Evidence.pick(doc, { q, current: page, count: 12 }),
           ...Evidence.pick(doc, { field: 0, count: 2 }),
           ...Evidence.pick(doc, { field: 2, count: 2 }),
+          ...(follow
+            ? prior.refs.filter((r) => Records.source(doc, r)).slice(0, 3)
+            : []),
         ];
       }
       aiProgress(T("Gemini 正在閱讀相關段落…"), 0.2, true);
@@ -852,6 +897,7 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
         q,
         a: result.text,
         refs: result.refs,
+        ...(loose && { loose }),
         provider: "gemini",
       });
       save();
@@ -860,7 +906,7 @@ function askAI(q = $("#query")?.value.trim() || "", selectedInfo = null) {
   );
 }
 function aiExplain() {
-  const info = { i: anchor, t: selected, range: picked[0] };
+  const info = { i: anchor, t: selected, ranges: picked };
   const askSelection = () =>
     askAI(
       T("解釋「{0}{1}」", info.t.slice(0, 150), info.t.length > 150 ? "…" : ""),
@@ -1133,10 +1179,14 @@ function resumeTranslation(key) {
   const draft = doc.translationDrafts?.[translationKey(key)];
   if (!draft) return;
   if (key === undefined)
-    return translateWithAI(draft.i, draft.source, draft.range);
+    return translateWithAI(
+      draft.i,
+      draft.source,
+      draft.ranges || (draft.range && [draft.range]),
+    );
   return redoParagraph(key);
 }
-async function translateWithAI(i, selection, range, target, queuedLanguage) {
+async function translateWithAI(i, selection, ranges, target, queuedLanguage) {
   const paper = doc,
     isSelection = target === undefined;
   const key = target ?? "selection";
@@ -1181,7 +1231,7 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
     );
     draft.paragraph = !isSelection;
     draft.i = i;
-    draft.range = range;
+    draft.ranges = ranges || undefined;
     delete draft.issue;
     drafts[storageKey] = draft;
     save();
@@ -1236,13 +1286,13 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
       if (!isSelection && flow.blocks.get(key)?.source !== source)
         throw Error(T("段落已重新整理，請再選一次。"));
       delete drafts[storageKey];
+      let notice = "";
       if (isSelection) {
-        const refs =
-          range?.layer === 1 &&
-          range.t === source &&
-          Annotations.valid(doc, range)
-            ? [{ i: range.i, s: range.s, t: range.t }]
-            : Evidence.selection(doc, i, source, range);
+        const { refs, exact } = Evidence.origin(
+          doc,
+          { i, t: source, ranges },
+          flow.blocks,
+        );
         aiData().chat.unshift({
           q: T(
             "{0}翻譯「{1}{2}」",
@@ -1254,9 +1304,10 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
           targetLanguage,
           provider: "gemini",
           refs,
+          ...(!exact && { loose: true }),
         });
         if (tab === 2) $("#side").scrollTop = 0;
-        if (tab !== 2 || hidden("right")) toast(T("譯文已存入「提問」。"));
+        if (tab !== 2 || hidden("right")) notice = T("譯文已存入「提問」。");
       } else {
         // Page coordinates remain immutable. One translation belongs to one
         // complete paragraph, regardless of the active reading mode.
@@ -1270,15 +1321,42 @@ async function translateWithAI(i, selection, range, target, queuedLanguage) {
           raw ||
           !$("#translation-" + key)
         )
-          toast(T("已儲存{0}譯文。", languageName));
+          notice = T("已儲存{0}譯文。", languageName);
       }
-      save();
       aiProgress(T("{0}翻譯完成", languageName), 1);
+      if ((await save()) && notice) toast(notice);
     });
   });
 }
 
-async function scanPages(manual = false) {
+// The button only reads the pages on this device. Nothing goes to Gemini until
+// the reader asks for that as well.
+async function readScans() {
+  const paper = doc,
+    before = missingPages().length;
+  if (!(await scanPages()) || paper !== doc || Shelf.isHome()) return;
+  const read = before - missingPages().length;
+  toast(
+    !read
+      ? T("這些頁面沒有辨識出文字，原本的內容沒有改變。")
+      : T("已辨識 {0} 頁文字。", read) +
+          (aiEnabled && !doc.insights?.complete
+            ? T("要整理研究卡，請按「分析這篇論文」。")
+            : ""),
+  );
+}
+// The new text appears where the reader is. Windows and panels stay open,
+// because the reader may be writing in one of them.
+function showNewText() {
+  if (Shelf.isHome() || (raw && d.open)) return;
+  const where = visiblePosition();
+  if (raw) size = typeSettings.size;
+  raw = false;
+  draw();
+  if (where) restorePosition(where);
+  else showPage(page, false);
+}
+async function scanPages() {
   if (aiJob) return toast(T("請先停止進行中的工作。"));
   const missing = missingPages();
   if (!missing.length) return true;
@@ -1314,53 +1392,56 @@ async function scanPages(manual = false) {
           gzip: false,
           workerBlobURL: false,
         });
-        const reader = pdf || (await parse(job.paper.file));
-        for (const [n, i] of missing.entries()) {
-          job.signal.throwIfAborted();
-          scanProgress(n, 0);
-          const p = await reader.getPage(i + 1),
-            vp = p.getViewport({ scale: 1 }),
-            v = p.getViewport({
-              scale: Math.min(2.5, 2100 / Math.max(vp.width, vp.height)),
-            });
-          const canvas = document.createElement("canvas");
-          canvas.width = Math.ceil(v.width);
-          canvas.height = Math.ceil(v.height);
-          await p.render({
-            canvasContext: canvas.getContext("2d"),
-            viewport: v,
-          }).promise;
-          job.signal.throwIfAborted();
-          recognizing = n;
-          const { data } = await worker.recognize(canvas);
-          recognizing = -1;
-          job.signal.throwIfAborted();
-          if (job.paper !== doc) return;
-          doc.parts[i][1] = data.text.replace(/\s+/g, " ").trim();
-          doc.sections = PaperOutline.ocr(doc.sections, i, data.text);
-          (doc.layouts ??= [])[i] = PaperOutline.layoutFor(
-            PaperOutline.plain(data.text, doc.parts[i][1]),
-            i,
-            doc.sections,
-          );
-          (doc.ocrPages ??= {})[i] = true;
-          save();
-          scanProgress(n, 1);
-        }
-        job.signal.throwIfAborted();
+        const readPages = async (reader) => {
+          for (const [n, i] of missing.entries()) {
+            job.signal.throwIfAborted();
+            scanProgress(n, 0);
+            const p = await reader.getPage(i + 1),
+              vp = p.getViewport({ scale: 1 }),
+              v = p.getViewport({
+                scale: Math.min(2.5, 2100 / Math.max(vp.width, vp.height)),
+              });
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.ceil(v.width);
+            canvas.height = Math.ceil(v.height);
+            await p.render({
+              canvasContext: canvas.getContext("2d"),
+              viewport: v,
+            }).promise;
+            job.signal.throwIfAborted();
+            recognizing = n;
+            const { data } = await worker.recognize(canvas);
+            recognizing = -1;
+            verifyPaper(job);
+            const text = data.text.replace(/\s+/g, " ").trim();
+            // What little text a page has is kept when nothing better was read.
+            if (readable(["", text])) {
+              doc.parts[i][1] = text;
+              Annotations.follow(doc, i);
+              doc.sections = PaperOutline.ocr(doc.sections, i, data.text);
+              (doc.layouts ??= [])[i] = PaperOutline.layoutFor(
+                PaperOutline.plain(data.text, text),
+                i,
+                doc.sections,
+              );
+              (doc.ocrPages ??= {})[i] = true;
+              save();
+            }
+            scanProgress(n, 1);
+          }
+        };
+        await PaperFile.use(job.paper, readPages);
+        verifyPaper(job);
         doc.ocrDone = true;
       } finally {
         if (worker) await worker.terminate();
         if (job.paper === doc) {
           save();
-          raw = false;
-          draw();
-          jump(page, false);
+          showNewText();
         }
       }
     },
     false,
   );
-  if (ok && manual && aiEnabled && hasText()) analyzePaper(true);
   return ok;
 }

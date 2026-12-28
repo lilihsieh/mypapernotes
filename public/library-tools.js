@@ -1,9 +1,7 @@
 const LibraryTools = (() => {
   let working = false,
     pending = null,
-    installEvent = null,
-    offlineReady = false,
-    offlineError = false;
+    installEvent = null;
   window.addEventListener("beforeinstallprompt", (e) => {
     e.preventDefault();
     installEvent = e;
@@ -27,43 +25,126 @@ const LibraryTools = (() => {
     const save = $("#persistLibrary");
     if (save) save.disabled = persistent || !navigator.storage?.persist;
   };
+  // ---- Reading without a connection. The browser keeps the files of the
+  // website (sw.js). They count as ready only after the version in use said
+  // that it has every one of them. While the window is open and files are
+  // still coming, it is asked again and again. Events are not enough: the
+  // browser may forget a version that failed before it tells about it.
+  let offline = { state: "loading" },
+    registration = null,
+    lookups = 0,
+    filling = false,
+    nextLook;
   function offlineStatus() {
     const el = $("#offlineStatus");
-    if (el)
-      el.textContent = offlineReady
+    if (!el) return;
+    const { state, all, left, still } = offline;
+    el.textContent =
+      state === "ready"
         ? T("離線閱讀已就緒")
-        : offlineError
-          ? T("離線快取尚未完成，請連網重新整理再試。")
-          : T("準備離線資源中…");
+        : state === "none"
+          ? T("這個瀏覽器不支援離線使用，請保持連網。")
+          : state === "failed"
+            ? T("離線需要的檔案還沒存好。請連上網路，再按「再試一次」。")
+            : all
+              ? T("準備離線資源中… 已存好 {0} / {1} 個檔案", all - left, all)
+              : T("準備離線資源中…");
+    // Half a minute without a new file is a reason to offer another attempt.
+    $("#retryOffline").hidden = state !== "failed" && !(still >= 15);
+    clearTimeout(nextLook);
+    if (state === "loading" && registration && d.open)
+      nextLook = setTimeout(lookOffline, 2000);
   }
-  async function startOffline() {
-    if (!("serviceWorker" in navigator)) {
-      offlineError = true;
-      return offlineStatus();
+  // Asks one version for its files. "fill" lets it get the missing ones first,
+  // "clean" remove those of earlier versions.
+  // Earlier versions do not answer.
+  const askWorker = (worker, what, patience = 4000) =>
+    new Promise((resolve) => {
+      const { port1, port2 } = new MessageChannel(),
+        timer = setTimeout(() => done(null), patience);
+      function done(answer) {
+        clearTimeout(timer);
+        port1.close();
+        resolve(answer);
+      }
+      port1.onmessage = ({ data }) => done(data);
+      try {
+        worker.postMessage(what, [port2]);
+      } catch {
+        done(null);
+      }
+    });
+  // Shows what it found, unless a later look has begun meanwhile.
+  async function lookOffline() {
+    clearTimeout(nextLook);
+    const turn = ++lookups,
+      { active, waiting, installing } = registration;
+    let next = { state: "failed" };
+    // One that only waits until all tabs are closed is as good as the one in
+    // use. One that is still loading is not, even if an earlier one failed.
+    for (const worker of [active, waiting, installing]) {
+      if (!worker) continue;
+      const answer = await askWorker(worker, "check");
+      if (worker !== installing && answer?.left === 0) {
+        next = { state: "ready" };
+        break;
+      }
+      if (worker === installing || filling)
+        next = { state: "loading", ...answer };
     }
+    if (turn === lookups) {
+      if (next.state === "loading")
+        next.still = next.left === offline.left ? (offline.still || 0) + 1 : 0;
+      offline = next;
+      offlineStatus();
+    }
+    return next.state;
+  }
+  async function startOffline(again = false) {
+    const { serviceWorker } = navigator;
+    offline = { state: serviceWorker ? "loading" : "none" };
+    offlineStatus();
+    if (!serviceWorker) return;
     try {
-      const reg = await navigator.serviceWorker.register("./sw.js", {
-        scope: "./",
-      });
-      const sync = () => {
-        offlineReady = !!reg.active;
+      // A first attempt that hangs is given up. The files it got are kept.
+      if (
+        again &&
+        registration?.installing &&
+        !registration.active &&
+        !registration.waiting
+      )
+        await registration.unregister();
+      const reg = await serviceWorker
+        .register("./sw.js", { scope: "./" })
+        .catch(async (error) => {
+          // Without a connection, an earlier version may still be there.
+          const known = await serviceWorker.getRegistration("./");
+          if (!known) throw error;
+          return known;
+        });
+      registration = reg;
+      const state = await lookOffline();
+      if (state === "ready" && reg.active && !reg.waiting && !reg.installing)
+        askWorker(reg.active, "clean");
+      if (state !== "failed" || !reg.active || filling) return;
+      // Files can get lost. This version gets them again, or a newer one comes.
+      filling = true;
+      try {
+        offline = { state: "loading" };
         offlineStatus();
-      };
-      sync();
-      navigator.serviceWorker.ready.then(() => {
-        offlineReady = true;
-        offlineStatus();
-      });
-      reg.addEventListener("updatefound", () =>
-        reg.installing?.addEventListener("statechange", () => {
-          if (reg.installing?.state === "redundant" && !reg.active) {
-            offlineError = true;
-            offlineStatus();
-          } else sync();
-        }),
-      );
+        await Promise.all([
+          reg.update().catch(() => {}),
+          // One that says nothing cannot get files either.
+          askWorker(reg.active, "check").then(
+            (known) => known && askWorker(reg.active, "fill", 300000),
+          ),
+        ]);
+      } finally {
+        filling = false;
+      }
+      await lookOffline();
     } catch {
-      offlineError = true;
+      offline = { state: "failed" };
       offlineStatus();
     }
   }
@@ -99,10 +180,12 @@ const LibraryTools = (() => {
         T("即使取得持久化儲存，仍建議定期備份。") +
         "</small></section><section><h4>" +
         T("離線閱讀與安裝") +
-        '</h4><p id="offlineStatus"></p><button class="shelf-outline" id="installMargin">' +
+        '</h4><p id="offlineStatus" role="status"></p><div class="library-settings-actions"><button class="shelf-outline" id="retryOffline" hidden>' +
+        T("再試一次") +
+        '</button><button class="shelf-outline" id="installMargin">' +
         I("monitor") +
         T("安裝 My Paper Notes") +
-        "</button><small>" +
+        "</button></div><small>" +
         T("離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。") +
         "</small></section></div>",
     );
@@ -149,10 +232,38 @@ const LibraryTools = (() => {
         );
       }
     };
+    $("#retryOffline").onclick = () => startOffline(true);
     storageStatus();
     offlineStatus();
+    if (registration) lookOffline();
     AutoBackup.draw();
   }
+  const messageOf = (error, otherwise) =>
+    T.known(error?.message) ? error.message : otherwise;
+  // A PDF with an unusual ending may still be fine, so it is opened once. The
+  // titles of those that cannot be opened.
+  async function unopenable(papers) {
+    const titles = [];
+    for (const { title, file } of papers)
+      try {
+        const reader = await parse(file);
+        await reader.destroy();
+      } catch (error) {
+        // Without the PDF reader itself, nothing is known about the file.
+        if (/Exception$/.test(error?.name)) titles.push(title);
+      }
+    return titles;
+  }
+  const listed = (titles, most = 5) =>
+    "<ul>" +
+    titles
+      .slice(0, most)
+      .map((title) => "<li>" + E(title) + "</li>")
+      .join("") +
+    (titles.length > most
+      ? "<li>" + T("還有另外 {0} 篇", titles.length - most) + "</li>"
+      : "") +
+    "</ul>";
   async function exportAll() {
     if (working) return;
     working = true;
@@ -161,14 +272,7 @@ const LibraryTools = (() => {
     try {
       const data = await MarginBackup.snapshot(db);
       work.step(T("建立備份檔"), 0.6);
-      const settings = Object.fromEntries(
-        MarginBackup.prefs
-          .map((k) => [k, readPreference(k)])
-          .filter(([, v]) => v !== null),
-      );
-      const blob = MarginBackup.encode(data, settings);
-      // An export that cannot be restored would be worse than none.
-      await MarginBackup.decode(blob).catch((e) => {
+      const { blob, report } = await MarginBackup.create(data).catch((e) => {
         throw Error(
           T(
             "{0}這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。",
@@ -176,6 +280,7 @@ const LibraryTools = (() => {
           ),
         );
       });
+      const broken = await unopenable(report.doubtful);
       MarginBackup.download(
         blob,
         "MyPaperNotes-Library-" +
@@ -186,23 +291,65 @@ const LibraryTools = (() => {
         (p) => !(p.file instanceof Blob) || !p.file.size,
       ).length;
       work.done(T("備份已建立"));
-      if (missing) {
-        const note = $("#backupWarning");
-        if (note)
-          note.textContent = T(
-            "{0} 篇舊資料沒有 PDF 原檔，已完整保留可用的文字與筆記。",
-            missing,
-          );
-      }
+      const note = $("#backupWarning");
+      if (note)
+        note.innerHTML =
+          (missing
+            ? T(
+                "{0} 篇舊資料沒有 PDF 原檔，已完整保留可用的文字與筆記。",
+                missing,
+              )
+            : "") +
+          (broken.length
+            ? T(
+                "這些論文的 PDF 原本就打不開，備份裡也一樣。文字和筆記都已備份，請再匯入一次原檔：",
+              ) + listed(broken)
+            : "");
     } catch (e) {
       work.stop();
       const note = $("#backupWarning"),
-        message = e.message || T("無法建立備份。");
+        message = messageOf(e, T("無法建立備份。"));
       if (note) note.textContent = message;
       else toast(message);
     } finally {
       working = false;
     }
+  }
+  // What the reader should know before a restore.
+  async function warnings({ docs, report }) {
+    const damaged = [
+        ...new Set([...report.damaged, ...(await unopenable(report.doubtful))]),
+      ],
+      mb = (bytes) => Math.max(1, Math.round(bytes / 1048576)),
+      needed = docs.reduce((sum, { file }) => sum + (file?.size || 0), 0);
+    let free;
+    try {
+      const { quota, usage } = await navigator.storage.estimate();
+      free = quota - usage;
+    } catch {}
+    return [
+      damaged.length &&
+        T(
+          "這些論文的 PDF 已經損壞或不完整，還原後可能打不開。文字和筆記仍會還原：",
+        ) + listed(damaged),
+      docs.some((p) => !p.file && !damaged.includes(p.title)) &&
+        T("部分舊資料沒有 PDF 原檔，會保留文字及筆記。"),
+      report.repaired &&
+        T(
+          "有 {0} 項書籤、標記位置或 AI 出處和論文對不上，會修正或略過。你寫的筆記都會保留。",
+          report.repaired,
+        ),
+      report.old &&
+        T(
+          "這份備份來自較早的版本，沒有記錄 PDF 的校驗碼，只能大致檢查。還原後請打開幾篇論文確認。",
+        ),
+      free < needed &&
+        T(
+          "備份裡的 PDF 約 {0} MB，瀏覽器目前只剩約 {1} MB 可用，可能放不下。",
+          mb(needed),
+          mb(Math.max(0, free)),
+        ),
+    ].filter(Boolean);
   }
   async function inspect(file) {
     if (!file || working) return;
@@ -213,6 +360,7 @@ const LibraryTools = (() => {
       pending = await MarginBackup.decode(file, (p) =>
         work.step(T("檢查 PDF 與備份內容"), p * 0.9),
       );
+      const known = await warnings(pending);
       work.done(T("備份檢查完成"));
       if (d.open) d.close();
       modal(
@@ -224,9 +372,9 @@ const LibraryTools = (() => {
           "</strong>" +
           T("、{0} 個資料夾。", pending.folders.length) +
           "</p>" +
-          (pending.docs.some((p) => !p.file)
-            ? "<p>" + T("部分舊資料沒有 PDF 原檔，會保留文字及筆記。") + "</p>"
-            : "") +
+          known
+            .map((text) => '<div class="restore-note">' + text + "</div>")
+            .join("") +
           "<p>" +
           T(
             "會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。",
@@ -245,7 +393,7 @@ const LibraryTools = (() => {
       $("#confirmRestore").onclick = restore;
     } catch (e) {
       work.stop();
-      toast(e.message || T("無法讀取備份。"));
+      toast(messageOf(e, T("無法讀取備份。")));
     } finally {
       working = false;
     }
@@ -257,23 +405,33 @@ const LibraryTools = (() => {
     pending = null;
     d.close();
     const work = localTask("restore", T("還原 PDF 和筆記"));
+    let result;
     try {
       work.step(T("寫入本機資料庫"), 0.35);
-      const result = await MarginBackup.merge(db, data);
-      AutoBackup.changed();
-      if (result.empty)
-        for (const [k, v] of Object.entries(data.settings))
-          savePreference(k, v);
-      await Shelf.refresh();
-      work.done(T("已還原 {0} 篇論文", result.count));
-      if (result.empty && Object.keys(data.settings).length)
-        toast(T("還原完成。重新整理後套用備份的閱讀設定。"));
+      result = await MarginBackup.merge(db, data);
     } catch (e) {
       work.stop();
-      toast(T("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。"));
+      return toast(T("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。"));
     } finally {
       working = false;
     }
+    // Everything is stored now. Whatever fails from here on only concerns the
+    // page, and must not lead the reader to restore the same backup again.
+    AutoBackup.changed();
+    if (result.empty)
+      for (const [k, v] of Object.entries(data.settings)) savePreference(k, v);
+    const done = T("已還原 {0} 篇論文", result.count);
+    try {
+      await Shelf.refresh();
+    } catch {
+      work.stop();
+      const text = T("{0}，但清單沒有更新。請重新載入，不用再還原一次。", done);
+      Shelf.message(text, true);
+      return toast(text);
+    }
+    work.done(done);
+    if (result.empty && Object.keys(data.settings).length)
+      toast(T("還原完成。重新整理後套用備份的閱讀設定。"));
   }
   function init() {
     $("#librarySettings").onclick = view;

@@ -8,7 +8,7 @@ const load = (path, name, scope = {}) =>
     readFileSync(path, "utf8") + "\nreturn " + name,
   )(...Object.values(scope));
 const Related = load("public/related.js", "Related");
-const { through, readLink, find, current, searchIEEE } = load(
+const { through, readLink, find, current, ready, searchIEEE } = load(
   "public/school.js",
   "School",
   { Related, readPreference: () => saved },
@@ -59,8 +59,11 @@ test("A pasted address from the library tells how the school signs in", () => {
   assert.deepEqual(links("https://login.proxy.school.edu/login?url=" + ieee), [
     "https://login.proxy.school.edu/login?url=$@",
   ]);
+  // Known to work for the reader, but without encryption. The same address with
+  // encryption is offered as well.
   assert.deepEqual(links("http://proxy.school.edu.tw:81/login?url=" + ieee), [
     "http://proxy.school.edu.tw:81/login?url=$@",
+    "https://proxy.school.edu.tw/login?url=$@",
   ]);
   assert.deepEqual(
     links("https://proxy.school.edu/login?qurl=" + encodeURIComponent(ieee)),
@@ -78,7 +81,9 @@ test("A pasted address from the library tells how the school signs in", () => {
     links("http://ieeexplore.ieee.org.ezproxy.school.edu.tw:2048/document/1"),
     [
       "http://ezproxy.school.edu.tw:2048/login?url=$@",
+      "https://ezproxy.school.edu.tw/login?url=$@",
       "http://login.ezproxy.school.edu.tw:2048/login?url=$@",
+      "https://login.ezproxy.school.edu.tw/login?url=$@",
     ],
   );
   assert.equal(
@@ -147,6 +152,126 @@ test("The school list only holds complete web links", () => {
     }
   }
 });
+test("A school's encrypted link comes first, and what has one is not listed without it", () => {
+  const plain = (link) => link.startsWith("http:"),
+    // The port of an address without encryption never speaks https.
+    place = (link) =>
+      link.replace(/^https?:\/\//, "").replace(/^([^/:]+):\d+/, "$1");
+  for (const { name, links } of list) {
+    const first = links.findIndex(plain),
+      sure = links.filter((link) => !plain(link)).map(place);
+    if (first >= 0) assert.ok(links.slice(first).every(plain), name);
+    for (const link of links.filter(plain))
+      assert.ok(!sure.includes(place(link)), name + " " + link);
+    for (const link of links)
+      assert.doesNotMatch(link.slice(8), /http:/, name + " leads to http");
+    for (const link of links)
+      if (link.includes("$@")) assert.match(link, /[=/]\$@/, name);
+  }
+  // Checked on 2026-12-28: these did not answer over https, or only with a
+  // certificate that browsers refuse. The number may only become smaller.
+  assert.ok(list.flatMap((s) => s.links).filter(plain).length <= 277);
+  assert.ok(list.filter((s) => plain(s.links[0])).length <= 253);
+});
+test("Tickets, names and passwords in a pasted address are never kept", () => {
+  const read = (text) => {
+    const result = readLink(text);
+    return [result?.links?.[0] ?? null, !!result?.cut];
+  };
+  const login = "https://proxy.school.edu/login?";
+  // Made-up values that look like the ones in a real address.
+  for (const [pasted, kept, cut] of [
+    [login + "url=" + ieee, login + "url=$@", false],
+    [login + "ticket=ST-EXAMPLE&url=" + ieee, login + "url=$@", true],
+    [
+      login + "session=sEXAMPLE&auth=shibboleth&url=" + ieee,
+      login + "auth=shibboleth&url=$@",
+      true,
+    ],
+    [
+      login + "groupid=staff&profile=main&url=" + ieee,
+      login + "groupid=staff&profile=main&url=$@",
+      false,
+    ],
+    // A lasting name with a value that cannot be a name of a school's service.
+    [login + "auth=" + "x".repeat(41) + "&url=" + ieee, login + "url=$@", true],
+    [login + "auth=a%26b%3D1&url=" + ieee, login + "url=$@", true],
+    [
+      "https://reader:secret@proxy.school.edu/login?url=" + ieee,
+      login + "url=$@",
+      true,
+    ],
+    [
+      "https://proxy.school.edu/login;jsessionid=EXAMPLE?url=" + ieee,
+      login + "url=$@",
+      true,
+    ],
+    [
+      "https://proxy.school.edu/" + "a1b2".repeat(11) + "/login?url=" + ieee,
+      null,
+      false,
+    ],
+    [
+      "https://user:secret@go.openathens.net/redirector/school.edu?url=" + ieee,
+      "https://go.openathens.net/redirector/school.edu?url=$@",
+      true,
+    ],
+    [
+      "http://go.openathens.net/redirector/school.edu?url=" + ieee,
+      "https://go.openathens.net/redirector/school.edu?url=$@",
+      false,
+    ],
+    // The library's own search: only the names of the school's service count.
+    [
+      "https://find.school.edu/openurl?institution=44S&vid=44S:VU1&sid=EXAMPLE",
+      "https://find.school.edu/discovery/openurl?institution=44S&vid=44S%3AVU1",
+      false,
+    ],
+    [
+      "https://sfx.school.edu/sfx_local?sid=EXAMPLE&institution=44S&title=Cats",
+      "https://sfx.school.edu/sfx_local?institution=44S",
+      false,
+    ],
+  ])
+    assert.deepEqual(read(pasted), [kept, cut], pasted);
+  // Whatever follows the paper's address is not part of the way to sign in.
+  assert.equal(
+    read(login + "url=" + ieee + "&ticket=ST-EXAMPLE")[0],
+    login + "url=$@",
+  );
+});
+test("A link without encryption is only used after the reader agreed", () => {
+  const keep = (school) => (saved = JSON.stringify(school)),
+    open = "http://p.edu:2048/login?url=$@",
+    safe = "https://p.edu/login?url=$@",
+    plain =
+      "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText=eye+tracking";
+  saved = null;
+  assert.equal(ready(), false, "no school yet");
+  keep({ direct: true });
+  assert.equal(ready(), true);
+  keep({ name: "S", links: [safe] });
+  assert.equal(ready(), true);
+  // As version 2 of the website stored it, with a link that was in use.
+  keep({ name: "S", links: [open] });
+  assert.deepEqual(current(), { name: "S", links: [open, safe], at: 0 });
+  assert.equal(ready(), false);
+  assert.equal(searchIEEE("eye tracking"), plain, "not even for a search");
+  keep({ ...current(), agreed: true });
+  assert.equal(ready(), true);
+  assert.equal(searchIEEE("eye tracking"), through(open, plain));
+  for (const agreed of ["yes", 1, {}]) {
+    keep({ name: "S", links: [open, safe], agreed });
+    assert.equal(ready(), false);
+  }
+  keep({ name: "S", links: [open, safe], at: 1 });
+  assert.equal(ready(), true, "the encrypted one needs no answer");
+  // An encrypted link that was in use stays in use, wherever it stood.
+  const [a, b] = ["https://a.edu/openurl", "https://b.edu/login?url=$@"];
+  keep({ name: "S", links: [open, a, b], at: 2 });
+  assert.deepEqual(current(), { name: "S", links: [a, b, open, safe], at: 1 });
+  assert.equal(ready(), true);
+});
 test("A search on IEEE goes through the school only when it signs in that way", () => {
   const plain =
     "https://ieeexplore.ieee.org/search/searchresult.jsp?queryText=eye+tracking";
@@ -165,4 +290,108 @@ test("A search on IEEE goes through the school only when it signs in that way", 
     saved = broken;
     assert.equal(current(), null, broken);
   }
+});
+
+// The window with the chosen school, as far as its buttons need it.
+function desk(school, list = []) {
+  const seen = {
+      saved: school && JSON.stringify(school),
+      opened: [],
+      html: "",
+    },
+    box = {
+      isConnected: true,
+      querySelector: (name) => (name === "input" ? null : { focus() {} }),
+    },
+    d = {
+      open: false,
+      close: () => (d.open = false),
+      querySelector: () => box,
+    },
+    tab = {
+      document: { body: {} },
+      location: { replace: (address) => seen.opened.push(address) },
+    },
+    School = load("public/school.js", "School", {
+      Related: { ...Related, publisher: async () => ieee },
+      d,
+      E: String,
+      I: () => "",
+      T,
+      Finder: {
+        changed() {},
+        openAtSchool: (work) => School.open(work),
+      },
+      modal(_, html) {
+        seen.html = html;
+        d.open = true;
+      },
+      toast() {},
+      readPreference: () => seen.saved,
+      savePreference: (_, value) => ((seen.saved = value), true),
+      fetch: async () => ({ ok: true, json: async () => list }),
+      window: { open: () => tab },
+    });
+  return {
+    School,
+    seen,
+    d,
+    kept: () => JSON.parse(seen.saved),
+    // Presses a button of the window, if it is there.
+    async press(name) {
+      assert.ok(seen.html.includes('data-school="' + name + '"'), name);
+      box.onclick({
+        target: { closest: () => ({ dataset: { school: name } }) },
+      });
+      await settled();
+    },
+  };
+}
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5)),
+  paper = { title: "Cats", doi: "10.1109/1" },
+  open = "http://p.edu/login?url=$@",
+  safe = "https://p.edu/login?url=$@";
+test("Opening a paper asks first when the school's link has no encryption", async () => {
+  const { School, seen, press, kept, d } = desk({ name: "S", links: [open] });
+  await School.open(paper);
+  assert.deepEqual(seen.opened, [], "nothing was sent anywhere");
+  assert.match(seen.html, /class="school-plain"/);
+  assert.ok(!seen.html.includes('data-school="open"'));
+  await press("agree");
+  assert.deepEqual(seen.opened, [open.replace("$@", ieee)]);
+  assert.equal(kept().agreed, true);
+  assert.equal(d.open, false);
+  await School.open(paper);
+  assert.equal(seen.opened.length, 2, "one answer is enough");
+  // Another link is another question.
+  School.dialog(paper);
+  await press("next");
+  assert.deepEqual([kept().at, kept().agreed], [1, false]);
+  assert.doesNotMatch(seen.html, /school-plain/);
+  await press("open");
+  assert.equal(seen.opened.at(-1), safe.replace("$@", ieee));
+  School.dialog(paper);
+  await press("next");
+  assert.match(seen.html, /class="school-plain"/);
+  await School.open(paper);
+  assert.equal(seen.opened.length, 3, "the first link needs an answer again");
+});
+test("A school that was chosen earlier gets its encrypted link from the list", async () => {
+  const known = desk({ name: "S", links: [open] }, [
+    ["Another", "https://other.edu/login?url=$@"],
+    ["S", "https://login.p.edu/login?url=$@"],
+  ]);
+  await known.School.open(paper);
+  await settled();
+  assert.deepEqual(known.kept(), {
+    name: "S",
+    links: ["https://login.p.edu/login?url=$@"],
+  });
+  assert.doesNotMatch(known.seen.html, /school-plain/);
+  // The list knows nothing better for this one.
+  const plain = desk({ name: "S", links: [open] }, [["S", open]]);
+  await plain.School.open(paper);
+  await settled();
+  assert.deepEqual(plain.kept(), { name: "S", links: [open] });
+  assert.match(plain.seen.html, /school-plain/);
 });

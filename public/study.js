@@ -428,14 +428,16 @@ const Study = (() => {
   }
 
   // ---- References
-  const slim = (work) => ({ ...work, abstract: "", refs: [] });
-  // The reader picked the right work, or it was recognised.
-  function keepWork(id, work) {
-    if (!db || !work?.authors) return Promise.resolve();
-    return change(id, { work: Catalog.cleanWork(slim(work)) }, true).then(
-      Shelf.changed,
-      () => {},
+  // Which work a paper is. The choice of the reader is worth a backup, and what
+  // is recognised never replaces it, no matter which of them is ready first.
+  async function keepWork(id, work, chosen = false) {
+    const study = await change(
+      id,
+      (now) => (now.work && !chosen ? null : Catalog.identity(work)),
+      !chosen,
     );
+    Shelf.changed();
+    return study;
   }
   // A file name is not a title. A paper that was recognised has a real one.
   function named(paper) {
@@ -446,13 +448,8 @@ const Study = (() => {
     paper.author ||= Related.byline(work, 20);
     return paper;
   }
-  async function detailsOf(id) {
-    const kept = one(id)?.study.work;
-    if (kept) return kept;
-    const work = await Finder.recognise(id);
-    if (work) await keepWork(id, work);
-    return work;
-  }
+  const detailsOf = async (id) =>
+    one(id)?.study.work || (await Finder.recognise(id));
   // For a paper whose citation still has gaps.
   async function citation({ id, cite }) {
     const work = unfinished(cite) && (await detailsOf(id));
@@ -668,7 +665,7 @@ const Study = (() => {
       toast(T("瀏覽器不允許複製，請直接選取句子。"));
     }
   }
-  function noteQuote(n) {
+  async function noteQuote(n) {
     const { t, i, s } = doc.insights.quotes[n],
       ranges = [{ i, layer: 1, s, e: s + t.length, t }];
     if (!ranges.every((r) => Annotations.valid(doc, r)))
@@ -683,8 +680,7 @@ const Study = (() => {
       t: T("可以引用"),
     });
     Annotations.apply(doc, ranges, "sky");
-    inkChanged();
-    toast(T("已存入筆記，並標記原文"));
+    if (await inkChanged()) toast(T("已存入筆記，並標記原文"));
   }
   // The citation that the reader corrected comes first.
   async function referenceOf(p) {
@@ -875,19 +871,30 @@ const Study = (() => {
   ];
   // The table starts with what a review of the literature needs most.
   const extra = ["f4", "f5", "f6", "f7", "f9", "f10"];
-  // What a cell shows until the reader writes something else in it.
-  function suggestion({ p, paper }, name) {
-    if (name === "brief") {
-      const { text = "", by = "" } = p.study.brief || {};
-      return { text, from: text && by !== "me" ? "AI" : "", page: -1 };
-    }
-    if (!/^f\d+$/.test(name)) return { text: "", from: "", page: -1 };
-    const k = +name.slice(1),
-      [text, page] = aiSummary(paper, k),
+  const nothing = { text: "", from: "", page: -1 };
+  function found(paper, k) {
+    const [text, page] = aiSummary(paper, k),
       ai = paper.insights?.fields?.[k];
-    if ((ai && !ai.generated) || page < 0)
-      return { text: "", from: "", page: -1 };
+    if ((ai && !ai.generated) || page < 0) return nothing;
     return { text, from: ai ? "AI" : T("原文"), page };
+  }
+  // What the table shows of a paper. The paper itself is let go: with its text,
+  // its layout and its translations it is large, and there can be a hundred.
+  const shownOf = (paper) => ({
+    fields: Object.fromEntries(
+      columns
+        .filter(([name]) => /^f\d+$/.test(name))
+        .map(([name]) => [name, found(paper, +name.slice(1))]),
+    ),
+    notes: paper.notes.filter((n) => n.t).map(({ t, i }) => ({ t, i })),
+    cite: paper.cite,
+    unread: !paper.insights?.complete && paper.parts.some(readable),
+  });
+  // What a cell shows until the reader writes something else in it.
+  function suggestion({ p, shown }, name) {
+    if (name !== "brief") return shown.fields[name] || nothing;
+    const { text = "", by = "" } = p.study.brief || {};
+    return { text, from: text && by !== "me" ? "AI" : "", page: -1 };
   }
   function cellOf(row, name) {
     const own = name === "brief" ? null : row.p.study.cells?.[name],
@@ -896,9 +903,9 @@ const Study = (() => {
       ? { ...auto, own: false }
       : { ...auto, text: own, own: true, auto: auto.text };
   }
-  const notesOf = ({ p, paper }) => [
+  const notesOf = ({ p, shown }) => [
     ...(p.description ? [{ t: p.description, i: -1 }] : []),
-    ...paper.notes.filter((n) => n.t),
+    ...shown.notes,
   ];
   const yearOf = ({ p }) => p.study.work?.year || "";
   const authorOf = ({ p }) =>
@@ -996,33 +1003,33 @@ const Study = (() => {
   }
   async function table(papers, fill = false) {
     if (d.open) d.close();
-    const work = localTask("compare", T("讀取論文"));
-    let rows;
-    try {
-      const found = await Promise.all(papers.map((p) => stored(p.id)));
-      rows = papers
-        .map((p, n) => ({ p: one(p.id) || p, paper: found[n] }))
-        .filter((row) => row.paper);
-      work.done(T("整理表已就緒"));
-    } catch {
-      work.stop();
-      return toast(T("無法讀取論文，請再試一次。"));
-    }
-    if (!rows.length || !Shelf.isHome() || d.open) return;
+    if (!papers.length || !Shelf.isHome()) return;
     modal(T("文獻整理表"), '<div class="study-box"></div>');
     d.className = "study-table";
-    const box = d.querySelector(".study-box");
+    const box = d.querySelector(".study-box"),
+      place = (n) => T("正在讀取第 {0} / {1} 篇論文", n + 1, papers.length),
+      work = localTask("compare", place(0), box),
+      rows = [];
+    // One paper after the other, until the window is closed.
+    try {
+      for (const [n, p] of papers.entries()) {
+        work.step(place(n), n / papers.length);
+        const paper = await stored(p.id);
+        if (!d.open || !box.isConnected) return;
+        if (paper) rows.push({ p: one(p.id) || p, shown: shownOf(paper) });
+      }
+    } catch {
+      if (!d.open || !box.isConnected) return;
+      d.close();
+      return toast(T("無法讀取論文，請再試一次。"));
+    }
+    if (!rows.length) return d.close();
     if (readPreference("margin.tableMore") === "on")
       box.classList.add("show-more");
     drawTable(box, rows);
     if (fill) fillCards(box, rows);
   }
-  const unread = (rows) =>
-    rows.filter(
-      ({ paper }) =>
-        !paper.insights?.complete &&
-        paper.parts.some((part) => part[1].trim().length > 8),
-    );
+  const unread = (rows) => rows.filter((row) => row.shown.unread);
   function drawTable(box, rows) {
     const more = box.classList.contains("show-more");
     box.innerHTML =
@@ -1091,15 +1098,16 @@ const Study = (() => {
     box.onchange = ({ target: el }) => {
       if (el.matches("[data-cell]")) save(el);
     };
-    d.addEventListener(
-      "close",
-      () => {
-        for (const el of [...waiting.keys()]) save(el);
-        box.stop?.abort();
-        if (Shelf.isHome()) Shelf.changed();
-      },
-      { once: true },
-    );
+    // A closed window saves what is left and keeps nothing of the papers.
+    d.addEventListener("close", function closed() {
+      if (d.open && box.isConnected) return;
+      d.removeEventListener("close", closed);
+      for (const el of [...waiting.keys()]) save(el);
+      box.stop?.abort();
+      rows.length = 0;
+      box.remove();
+      if (Shelf.isHome()) Shelf.changed();
+    });
     drawFill(box, rows);
     box.onclick = async (e) => {
       const b = e.target.closest("[data-study]");
@@ -1176,14 +1184,18 @@ const Study = (() => {
                 place + (n ? " · " + n + " / " + fieldOrder.length : "");
           };
         drawFill(box, rows, place);
+        const read = await stored(row.p.id);
+        stop.signal.throwIfAborted();
+        if (!read) throw Error(T("這篇論文已經刪除。"));
         const { card, brief, quotes } = await Gemini.research(
-          row.paper,
+          read,
           [...fieldOrder].sort((a, b) => a - b),
           stop.signal,
           report,
         );
-        row.paper = await keepCard(row.p.id, card, quotes);
-        await keepBrief(row.p.id, brief || fromCard(row.paper.insights));
+        const paper = await keepCard(row.p.id, card, quotes);
+        row.shown = shownOf(paper);
+        await keepBrief(row.p.id, brief || fromCard(paper.insights));
         row.p = one(row.p.id) || row.p;
         done++;
         // Somebody who is typing in this row keeps their place.
@@ -1193,20 +1205,23 @@ const Study = (() => {
       }
     } catch (error) {
       if (!stop.signal.aborted)
-        problem = error.code ? error.message : T("無法整理，請稍後再試。");
+        problem = T.known(error.message)
+          ? error.message
+          : T("無法整理，請稍後再試。");
     }
     box.stop = null;
     if (!box.isConnected || !d.open) return;
     drawFill(box, rows, problem || (done ? T("已整理 {0} 篇", done) : ""));
   }
   async function keepCard(id, card, quotes) {
-    const paper = await MarginBackup.load(await stored(id)),
-      data = (paper.insights ??= { fields: {}, chat: [] });
+    // The paper that was read last is still open behind the home page.
+    const paper = doc?.id === id ? doc : await Keeper.open(id);
+    if (!paper) throw Error(T("這篇論文已經刪除。"));
+    const data = (paper.insights ??= { fields: {}, chat: [] });
     Object.assign(data.fields, card);
     data.quotes = quotes;
     data.complete = fieldOrder.every((k) => data.fields[k]);
-    await Catalog.write(db, paper);
-    if (doc?.id === id) doc.insights = data;
+    if (!(await Keeper.save(paper))) throw Error(T("研究卡還沒存好。"));
     return paper;
   }
   const plainCell = (row, name) =>
@@ -1285,11 +1300,11 @@ const Study = (() => {
         yearOf(row),
         Catalog.states[Catalog.stateOf(row.p)],
         ...columns.map(([name]) => plainCell(row, name)),
-        unfinished(row.paper.cite)
+        unfinished(row.shown.cite)
           ? row.p.study.work
             ? Related.citation(row.p.study.work)
             : ""
-          : row.paper.cite,
+          : row.shown.cite,
       ]),
     ]
       .map((cells) => cells.map(csvCell).join(","))

@@ -573,6 +573,9 @@ export async function askGemini(b, apiKey, signal, call = fetch) {
   };
   signal?.addEventListener("abort", cancel, { once: true });
   try {
+    // The reader may have stopped while the request was read or the key was
+    // unlocked. Nothing is sent then.
+    if (signal?.aborted) return fail(499, "CANCELLED");
     const response = await call(
       endpoint +
         (connect
@@ -636,6 +639,7 @@ export async function askGemini(b, apiKey, signal, call = fetch) {
     } catch {}
     return fail(502, "FORMAT");
   } catch {
+    if (signal?.aborted) return fail(499, "CANCELLED");
     return ctrl.signal.aborted ? fail(504, "TIMEOUT") : fail(502, "NETWORK");
   } finally {
     if (!handedOff) cleanup();

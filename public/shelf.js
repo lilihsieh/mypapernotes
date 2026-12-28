@@ -93,7 +93,12 @@ const Shelf = (() => {
     $("#shelf").setAttribute("aria-busy", "false");
     $("#newFolder").disabled = $("#importPaper").disabled = false;
     if (isHome()) drawHome();
-    else updateDescription();
+    else {
+      updateDescription();
+      // Another tab may have changed the paper that is open here.
+      const entry = doc && papers.find((p) => p.id === doc.id);
+      if (entry && entry.rev !== doc.rev) Keeper.sync(doc);
+    }
     Study.fillBriefs();
   }
   function changed() {
@@ -862,11 +867,14 @@ const Shelf = (() => {
           if (aiJob) stopAI();
           clearTranslationQueue();
         }
+        // More may be known about it now than when the question was asked.
+        const paper = papers.find((p) => p.id === id) || p;
         await Catalog.removePaper(db, id);
         Notebook.forget(id);
+        Finder.forget(paper);
         if (doc?.id === id) {
           doc = null;
-          pdf = null;
+          PaperFile.close();
           flow = null;
           art.replaceChildren();
           $("#side").replaceChildren();

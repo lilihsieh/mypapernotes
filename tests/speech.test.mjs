@@ -163,6 +163,85 @@ test("Pause, speed changes, replay and paragraph switches honour real progress a
   assert.equal(updates.at(-1), null);
   assert.equal(player.current, null);
 });
+test("An error that arrives after pausing, stopping or switching never starts a sound", () => {
+  const start = () => {
+    const bundled = [],
+      errors = [],
+      fallback = {
+        paused: false,
+        warm() {},
+        cancel() {},
+        pause() {
+          this.paused = true;
+        },
+        resume() {
+          this.paused = false;
+        },
+        speak(u) {
+          bundled.push(u);
+          u.onstart();
+        },
+      };
+    const failed = (message) => errors.push(message);
+    return { ...setup({ fallback, failed }), bundled, errors };
+  };
+  const late = { error: "synthesis-failed" };
+  const paused = start();
+  paused.player.start("p1", "People read on the bus.");
+  const [first] = paused.spoken,
+    { onerror, onend } = first;
+  first.onboundary({ charIndex: 7 });
+  paused.player.toggle();
+  onerror(late);
+  assert.equal(paused.bundled.length, 0);
+  assert.equal(paused.updates.at(-1).state, "paused");
+  // The same error twice, or another event of the same sentence.
+  onerror(late);
+  onend();
+  assert.equal(paused.updates.at(-1).state, "paused");
+  // Only now the bundled voice goes on, from the same word.
+  paused.player.toggle();
+  assert.equal(paused.spoken.length, 1);
+  assert.equal(paused.bundled.length, 1);
+  assert.equal(paused.bundled[0].text, "read on the bus.");
+  assert.equal(paused.updates.at(-1).state, "playing");
+  assert.equal(paused.updates.at(-1).offline, true);
+  // Another speed keeps the voice that works.
+  paused.player.setRate(1.25);
+  assert.equal(paused.spoken.length, 1);
+  assert.equal(paused.bundled.length, 2);
+  paused.player.stop();
+  // Something else on the device took the sound: the reader can go on later.
+  for (const error of ["interrupted", "canceled", "not-allowed"]) {
+    const other = start();
+    other.player.start("p1", "People read on the bus.");
+    other.player.toggle();
+    other.spoken[0].onerror({ error });
+    assert.equal(other.updates.at(-1).state, "paused", error);
+    assert.deepEqual(other.errors, []);
+    other.player.toggle();
+    assert.equal(other.spoken.length, 2);
+    assert.equal(other.bundled.length, 0);
+    other.player.stop();
+  }
+  const stopped = start();
+  stopped.player.start("p1", "People read on the bus.");
+  const old = stopped.spoken[0].onerror;
+  stopped.player.stop();
+  old(late);
+  assert.equal(stopped.player.current, null);
+  assert.equal(stopped.bundled.length, 0);
+  stopped.player.start("p2", "Others read at home.");
+  old(late);
+  assert.equal(stopped.updates.at(-1).key, "p2");
+  assert.equal(stopped.updates.at(-1).state, "playing");
+  assert.equal(stopped.bundled.length, 0);
+  // While it plays, the bundled voice still takes over at once.
+  stopped.spoken.at(-1).onerror(late);
+  assert.equal(stopped.bundled.length, 1);
+  assert.equal(stopped.updates.at(-1).state, "playing");
+  stopped.player.stop();
+});
 test("The local engine produces non-silent audio and timed word events for both languages", async () => {
   const { default: create } = await import("../public/voice/engine.mjs");
   const data = gunzipSync(readFileSync("public/voice/voices.bin"));

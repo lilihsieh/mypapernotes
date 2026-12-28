@@ -473,7 +473,9 @@ const PaperOutline = (() => {
   }
   function bodySections(sections, layouts) {
     return sections.filter(
-      (h) => !layouts?.[h.i]?.publication?.some((r) => r.s <= h.s && h.s < r.e),
+      (h) =>
+        [h.i, h.s, h.e].every(Number.isInteger) &&
+        !layouts?.[h.i]?.publication?.some((r) => r.s <= h.s && h.s < r.e),
     );
   }
 

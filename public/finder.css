@@ -647,6 +647,13 @@ dialog.school-dialog {
 .school-now svg {
   margin-top: 3px;
 }
+.school p.school-plain {
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-left: 4px solid #c98a1b;
+  border-radius: 10px;
+  font-size: 14px;
+}
 .school-actions {
   display: flex;
   flex-wrap: wrap;

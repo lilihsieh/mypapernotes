@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { serveGemini } from "../lib/gemini.mjs";
 import { handle, origin as mac } from "../scripts/local.mjs";
 import "./language.mjs";
+import { clientSource, patient } from "./client.mjs";
 
 const src = (path) => readFileSync(path, "utf8");
 const T = Function(src("public/translation.js") + "\nreturn Translation")();
@@ -37,16 +38,21 @@ function client(outbound) {
   return Function(
     "fetch",
     "sessionStorage",
-    src("public/gemini.js") + "\nreturn Gemini",
-  )((_, opts) => {
-    const b = JSON.parse(opts.body);
-    return serveGemini(
-      req(b),
-      "test",
-      secret,
-      b.action === "connect" ? mockModel : outbound,
-    );
-  }, null);
+    "setTimeout",
+    clientSource,
+  )(
+    (_, opts) => {
+      const b = JSON.parse(opts.body);
+      return serveGemini(
+        req(b),
+        "test",
+        secret,
+        b.action === "connect" ? mockModel : outbound,
+      );
+    },
+    null,
+    patient,
+  );
 }
 const hooks = { checkpoint() {}, report() {}, async wait() {} };
 const signal = () => new AbortController().signal;
@@ -331,7 +337,8 @@ test("The Mac reader forwards only the chosen text and returns verified translat
   const C = Function(
     "fetch",
     "sessionStorage",
-    src("public/gemini.js") + "\nreturn Gemini",
+    "setTimeout",
+    clientSource,
   )(
     (path, opt) =>
       handle(
@@ -347,6 +354,7 @@ test("The Mac reader forwards only the chosen text and returns verified translat
         google,
       ),
     null,
+    patient,
   );
   const s = signal();
   await C.connect(fixture.key, true, s);

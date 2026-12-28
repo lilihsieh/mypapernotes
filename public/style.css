@@ -26,7 +26,7 @@ body {
     Arial,
     sans-serif;
   --g: #333;
-  --paper: #FFFFFD;
+  --paper: #fffffd;
   --muted: #666;
   --dark-hover: #1f1f1f;
   --soft: color-mix(in srgb, var(--g) 5%, var(--paper));
@@ -888,6 +888,10 @@ header #enableAI {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+}
+.ai-loose {
+  display: block;
+  margin: 8px 0 0;
 }
 .ai-mini {
   margin: 11px 0 0 auto;
@@ -1841,7 +1845,9 @@ dialog p {
   border-radius: 8px;
   background: var(--paper);
   color: var(--g);
-  font: 400 16px Inter, sans-serif;
+  font:
+    400 16px Inter,
+    sans-serif;
   cursor: pointer;
   outline-color: var(--g);
 }
@@ -1966,6 +1972,45 @@ mark.ink.ink-underline.has-note {
   z-index: 9;
   pointer-events: none;
   width: min(302px, calc(100vw - 28px));
+}
+/* It stays until the paper is saved. Down here it never hides the note that is
+   being written, and short messages have room below it. */
+#unsaved {
+  position: fixed;
+  bottom: 112px;
+  left: 50%;
+  z-index: 9;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  width: min(580px, calc(100vw - 28px));
+  padding: 14px 16px;
+  border: 1px solid #d9a441;
+  border-radius: 10px;
+  background: #fff4de;
+  color: #7a4c14;
+  line-height: 1.6;
+  box-shadow: 0 5px 14px #33333318;
+}
+#unsaved p {
+  flex: 1 1 260px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+#unsaved b {
+  display: block;
+}
+#unsaved .row {
+  gap: 4px;
+}
+#unsaved button {
+  min-height: 42px;
+  white-space: nowrap;
+}
+#unsaved button:not(.green) {
+  padding: 8px 10px;
 }
 #paperTasks .card-progress {
   margin: 0 0 6px;

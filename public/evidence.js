@@ -78,6 +78,8 @@ const Evidence = (() => {
           best = r.index + 1;
         if (best < n * 0.44) best = sample.lastIndexOf(" ");
         if (best > n * 0.4) end = start + best;
+        // Never cut a character in two.
+        else if (/[\uD800-\uDBFF]/.test(text[end - 1])) end--;
       }
       let segment = text.slice(start, end),
         t = segment.trim();
@@ -187,31 +189,66 @@ const Evidence = (() => {
       hits = hits.filter((x) => x.signal >= 5);
     return hits.slice(0, count).map(({ t, i, s }) => ({ t, i, s }));
   }
-  function selection(paper, i, q, range) {
-    const text = paper.parts[i][1];
-    const j = range
-      ? range.i === i &&
-        range.layer === 1 &&
-        text.slice(range.s, range.e) === range.t
-        ? range.s
-        : -1
-      : text.indexOf(q);
-    if (j < 0) return pick(paper, { q, current: i, count: 1 });
-    const nearby = bodyRanges(paper, i).find(
-      (r) => r.s <= j && j < r.s + r.t.length,
-    );
-    const box = paper.layouts?.[i]?.publication?.find(
-      (r) => r.s <= j && j < r.e,
-    );
-    const s = Math.max(nearby?.s ?? box?.s ?? 0, j - 180);
-    const end = nearby ? nearby.s + nearby.t.length : (box?.e ?? text.length);
-    return [
-      {
-        i,
-        s,
-        t: text.slice(s, Math.min(end, j + Math.min(q.length, 750) + 180)),
-      },
-    ];
+  // The places in the paper that selected text stands for. Text of a translation
+  // leads to the paragraph that was translated, on every page that it is on.
+  // "exact" is false when a place is not known for sure, for instance because
+  // the paragraph has changed since.
+  function locate(paper, { i, t, ranges }, blocks = new Map(), shape) {
+    if (!ranges?.length) {
+      // Without a known place, it has to be the only text like it on its page.
+      ranges = Annotations.occurrences(paper, i, t, 2).filter(
+        (r) => r.layer === 1,
+      );
+      if (ranges.length > 1) ranges = [];
+    }
+    const refs = [];
+    let exact = ranges.length > 0;
+    const add = (ref) => {
+      if (!refs.some((r) => r.i === ref.i && r.s === ref.s && r.t === ref.t))
+        refs.push(ref);
+    };
+    for (const r of ranges) {
+      const fits = Annotations.valid(paper, r);
+      if (fits && r.layer === 1) {
+        add(shape({ i: r.i, s: r.s, t: r.t }));
+        continue;
+      }
+      const item = fits && r.block && paper.paragraphTranslations[r.block],
+        same = (block) => !!block && block.source === item.source,
+        own = item && blocks.get(item.owner ?? r.block),
+        alike = item ? [...blocks.values()].filter(same) : [],
+        block = item && same(own) ? own : alike.length === 1 ? alike[0] : null;
+      if (!block) exact = false;
+      for (const { i, s, text } of block?.spans || []) add({ i, s, t: text });
+    }
+    return { refs, exact };
   }
-  return { pick, split, selection, bodyRanges };
+  const origin = (paper, info, blocks) =>
+    locate(paper, info, blocks, (ref) => ref);
+  // The same with a little of what stands around it, to explain a selection.
+  // When the place is not known, these are only the most similar passages.
+  function selection(paper, info, blocks) {
+    const found = locate(paper, info, blocks, (ref) => around(paper, ref));
+    return found.refs.length
+      ? found
+      : {
+          refs: pick(paper, { q: info.t, current: info.i, count: 3 }),
+          exact: false,
+        };
+  }
+  function around(paper, { i, s: j, t }) {
+    const text = paper.parts[i][1],
+      nearby = bodyRanges(paper, i).find(
+        (r) => r.s <= j && j < r.s + r.t.length,
+      ),
+      box = paper.layouts?.[i]?.publication?.find((r) => r.s <= j && j < r.e),
+      s = Math.max(nearby?.s ?? box?.s ?? 0, j - 180),
+      end = nearby ? nearby.s + nearby.t.length : (box?.e ?? text.length);
+    return {
+      i,
+      s,
+      t: text.slice(s, Math.min(end, j + Math.min(t.length, 750) + 180)),
+    };
+  }
+  return { pick, split, origin, selection, bodyRanges };
 })();

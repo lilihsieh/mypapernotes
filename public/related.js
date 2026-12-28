@@ -257,15 +257,15 @@ const Related = (() => {
   const scholarId = (w) =>
     w.s2 || (w.doi ? "DOI:" + w.doi : w.arxiv ? "ARXIV:" + w.arxiv : "");
   // OpenAlex knows more papers. Semantic Scholar steps in when it cannot answer.
-  async function either(first, second) {
+  // If that one finds nothing, the reader has to know that a search has failed.
+  const isEmpty = (list) => !list.works.length;
+  async function either(first, second, empty = isEmpty) {
     try {
       return await first();
     } catch (error) {
-      try {
-        return await second();
-      } catch {
-        throw error;
-      }
+      const other = await second().catch(() => null);
+      if (!other || empty(other)) throw error;
+      return other;
     }
   }
 
@@ -278,24 +278,22 @@ const Related = (() => {
       const twin = work.doi && (await one("doi:" + work.doi).catch(() => null));
       return twin || work;
     }
-    return either(
-      async () => {
-        const found = await alex({ select: full }, "/" + encodeURI(key));
-        if (found) return fromOpenAlex(found);
-        if (!/^doi:/.test(key)) return null;
-        const other = await scholar(
-          "graph/v1/paper/" + encodeURI("DOI:" + key.slice(4)),
-        ).catch(() => null);
-        return other ? fromScholar(other) : null;
-      },
-      async () => {
-        if (!/^doi:/.test(key)) throw problem("down");
-        const other = await scholar(
-          "graph/v1/paper/" + encodeURI("DOI:" + key.slice(4)),
-        );
-        return other ? fromScholar(other) : null;
-      },
-    );
+    const elsewhere = async () => {
+      if (!/^doi:/.test(key)) return null;
+      const other = await scholar(
+        "graph/v1/paper/" + encodeURI("DOI:" + key.slice(4)),
+      );
+      return other ? fromScholar(other) : null;
+    };
+    let found;
+    try {
+      found = await alex({ select: full }, "/" + encodeURI(key));
+    } catch (error) {
+      const other = await elsewhere().catch(() => null);
+      if (!other) throw error;
+      return other;
+    }
+    return found ? fromOpenAlex(found) : elsewhere();
   }
 
   // What the first pages of an imported PDF say about which paper it is.
@@ -319,27 +317,42 @@ const Related = (() => {
     );
     const text =
       pages[0].slice(0, 3000) + " " + (pages[1] || "").slice(0, 1500);
-    // The start of the first page, without the abstract and email addresses.
-    const end = pages[0].search(/\babstract\b|摘\s*要/i);
-    const start = pages[0]
-      .slice(0, end > 20 ? Math.min(end, 300) : 300)
-      .replace(/\{[^}]*\}|\S+@\S+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-    const titled = fits(paper.title, text);
+    const titled = titleLike(paper.title) && fits(paper.title, text),
+      [author] = String(paper.author || "").split(/[,;]| and | & /),
+      name = letters(author);
+    // The start of the first page, without the abstract and email addresses. It
+    // is only put into the search box, where the reader sees it before it is sent.
+    const end = pages[0].search(/\babstract\b|摘\s*要/i),
+      start = pages[0]
+        .slice(0, end < 0 ? 300 : Math.min(end, 300))
+        .replace(/\{[^}]*\}|\S+@\S+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 120);
     return {
       dois: dois.slice(0, 5),
       text,
       titled,
-      // Where the title ends is unknown, so a short and a longer piece are tried.
-      words: [
-        titled
-          ? clean(paper.title + " " + (paper.author || "")).slice(0, 300)
-          : start.slice(0, 100),
-        start.slice(0, 220),
-      ],
-      guess: titled ? clean(paper.title) : start.slice(0, 120),
+      // Some files carry the name of a computer. Only a printed author counts.
+      author:
+        size(name) > 3 && letters(text).includes(name) ? clean(author) : "",
+      guess: (!titled && start) || clean(paper.title),
     };
+  }
+  // Words go to a database without asking only when they look like a title. A
+  // question or a subtitle can be a second sentence. A paragraph has more.
+  function titleLike(text) {
+    const title = clean(text),
+      sentences = title
+        .split(/[.!?](?=\s|$)|[。！？]/)
+        .filter((part) => /\p{L}/u.test(part));
+    return (
+      size(plain(title)) <= 220 &&
+      sentences.length < 3 &&
+      !title.includes("@") &&
+      !title.endsWith("。") &&
+      !(title.length > 100 && title.endsWith("."))
+    );
   }
   const spot = (title, text) =>
     size(plain(title)) > 9 ? letters(text).indexOf(plain(title)) : -1;
@@ -428,11 +441,33 @@ const Related = (() => {
       words.filter((w) => printed.includes(w)).length / words.length > 0.8
     );
   }
+  // Large words that are no title: a chapter, a school or the kind of a thesis.
+  const noTitle = [
+    /^[\d.\s]*(?:introduction|contents|references|前言|緒論|绪论|目錄|目录)$/i,
+    /^(?:the )?(?:university|department|school|institute|college|faculty) of /i,
+    / (?:university|institute|college|department|thesis|dissertation)$/i,
+    /(?:大學|大学|學院|学院|研究所|學系|学系|論文|论文)$/,
+  ];
+  const isAbstract = (text) =>
+    /^\P{L}*(?:abstract(?!ion|ed\b|ing|s\b|ly)|a b s t r a c t|摘\s*要)/iu.test(
+      text,
+    );
+  // The size that most letters on these lines have.
+  function typical(lines) {
+    const sorted = [...lines].sort((a, b) => a.size - b.size),
+      half = sorted.reduce((sum, l) => sum + l.amount, 0) / 2;
+    let sum = 0;
+    return sorted.find((l) => (sum += l.amount) >= half)?.size || Infinity;
+  }
   // Papers print their title in the largest letters of page one. Some journals
   // print their own name larger, so the second largest letters count as well.
+  // These words are sent to a database. So a title has to stand above the
+  // abstract and to be clearly larger than the rest: 1.3 times or more in real
+  // papers, while names and chapters are 1.2 times as large as the text.
   // The items are the pieces of text that PDF.js finds on the page.
   function headlines(items) {
-    const lines = [];
+    const larger = 1.25,
+      lines = [];
     let line = null;
     for (const { str = "", transform: m = [], height, hasEOL } of items) {
       // The number of a preprint runs up the side of the page.
@@ -449,28 +484,69 @@ const Related = (() => {
       }
       if (hasEOL) line = null;
     }
-    const blocks = [];
-    for (const { text, sizes } of lines) {
-      if (!/\p{L}/u.test(text)) continue; // a page number
-      const [[size]] = [...sizes].sort((a, b) => b[1] - a[1]),
-        last = blocks.at(-1);
-      if (last?.size === size)
-        last.text += (last.text.endsWith("-") ? "" : " ") + text;
-      else blocks.push({ text, size });
+    const written = lines
+      .filter(({ text }) => /\p{L}/u.test(text)) // not a page number
+      .map(({ text, y, sizes }) => ({
+        text,
+        y,
+        size: [...sizes].sort((a, b) => b[1] - a[1])[0][0],
+        amount: letters(text).length,
+      }));
+    // "Abstract Interpretation" in large letters is a title.
+    const most = typical(written),
+      abstract = written.find(
+        (l) =>
+          isAbstract(l.text) &&
+          (l.size < larger * most ||
+            /^(?:abstract|摘要)$/.test(letters(l.text))),
+      ),
+      blocks = [];
+    for (const l of written) {
+      if (abstract && l.y <= abstract.y) continue;
+      const last = blocks.at(-1);
+      if (last?.size === l.size) {
+        last.text += (last.text.endsWith("-") ? "" : " ") + l.text;
+        last.lines.push(l);
+      } else blocks.push({ text: l.text, size: l.size, lines: [l] });
     }
     // A page number or a footnote mark can follow the last word.
     const end = /\s+\d{1,4}$|(\p{L})\d{1,2}$/u;
     return blocks
       .map((b) => ({ ...b, text: clean(b.text).replace(end, "$1") }))
-      .filter(({ text }) => size(plain(text)) > 9 && text.length < 400)
+      .filter(
+        ({ text, size: height, lines }) =>
+          size(plain(text)) > 9 &&
+          height >=
+            larger * typical(written.filter((l) => !lines.includes(l))) &&
+          titleLike(text) &&
+          !noTitle.some((kind) => kind.test(text)) &&
+          // The middle of a sentence. "iPhone" and "mRNA" may start a title.
+          !/^\p{Ll}{2}/u.test(text),
+      )
       .sort((a, b) => b.size - a.size)
       .slice(0, 2)
       .map((b) => b.text);
   }
+  // Sends only numbers, the title with its first author, and headlines. Without
+  // any of them nothing is sent, and the reader is asked for the title instead.
   // "titles" reads the headlines of the PDF, which takes a moment.
   async function identify(paper, titles = async () => []) {
-    const { dois, text, words, titled } = clues(paper);
-    const known = (await Promise.all(dois.map((doi) => one("doi:" + doi))))
+    const { dois, text, titled, author } = clues(paper);
+    let read;
+    const heads = () =>
+      (read ||= titles().then(
+        (all) => all.filter(titleLike),
+        () => [], // there is no PDF
+      ));
+    // The title may still help when a database does not answer about a number.
+    let silent = null;
+    const ofNumber = (doi) =>
+      one("doi:" + doi).catch((error) => {
+        if (error.code !== "down") throw error;
+        silent = error;
+        return null;
+      });
+    const known = (await Promise.all(dois.map(ofNumber)))
       .filter((w) => w && (fits(w.title, text) || nearly(w.title, text)))
       .map((w) => [spot(w.title, text), w])
       // Its own title stands above the titles of the papers that it cites.
@@ -515,15 +591,21 @@ const Related = (() => {
     try {
       let work = titled && (await byTitle(paper.title));
       if (!work)
-        for (const title of await titles())
+        for (const title of await heads())
           if ((work = await byTitle(title))) break;
       if (work) return work;
     } catch {
-      // The other way needs neither the headlines nor this database.
+      // The other way does not need this database.
     }
-    // Either piece can be the better question, and one good answer is enough.
-    const answers = [...new Set(words)]
-      .filter((piece) => piece.length > 9)
+    const own = titled ? clean(paper.title) : "",
+      questions = [
+        own && clean(own + " " + author),
+        ...(await heads()).filter((title) => plain(title) !== plain(own)),
+      ];
+    // Either can be the better question, and one good answer is enough.
+    const answers = questions
+      .filter((piece) => size(plain(piece)) > 9)
+      .slice(0, 2)
       .map(async (piece) => {
         const data = await ask(
             "https://api.crossref.org/works?" +
@@ -541,7 +623,7 @@ const Related = (() => {
       return await one("doi:" + (await Promise.any(answers)).doi);
     } catch (error) {
       const broken = error.errors ? error.errors.find(Boolean) : error;
-      if (broken) throw broken;
+      if (broken || silent) throw broken || silent;
       return null;
     }
   }
@@ -702,53 +784,81 @@ const Related = (() => {
       data = await from("recent");
     return (data?.recommendedPapers || []).map(fromScholar);
   }
+  // "gap" tells that a database could not answer, so there may be more papers.
   async function similar(seeds, step = () => {}) {
-    const works = await either(
-      async () => {
-        const found = await similarByCitations(seeds, step);
-        // Too new, or not from a journal that shares its references.
-        if (found.length > 4) return found;
-        const others = await similarByScholar(seeds).catch(() => []);
-        return [...found, ...others];
-      },
-      () => similarByScholar(seeds),
-    );
+    let failed = null;
+    const without = (error) => {
+      failed ||= error;
+      return [];
+    };
+    const works = await similarByCitations(seeds, step).catch(without);
+    // Too new, or not from a journal that shares its references.
+    if (works.length < 5)
+      works.push(...(await similarByScholar(seeds).catch(without)));
     const list = distinct(
       works.filter((w) => w.year),
       seeds,
     ).slice(0, 40);
-    return { works: list, total: list.length, more: 0 };
+    if (!list.length && failed) throw failed;
+    return { works: list, total: list.length, more: 0, gap: !!failed };
   }
 
   const nothing = { works: [], total: 0, more: 0 };
-  async function byScholar(kind, seeds, page) {
-    if (seeds.length > 1) throw problem("down");
-    const id = scholarId(seeds[0]);
-    if (!id) return nothing;
-    const offset = (page - 1) * 50,
-      data = await scholar(
+  // Semantic Scholar does not sort these lists. It gives up to a thousand works
+  // at once, so they all come first and are sorted here.
+  const most = 1000,
+    shown = 50,
+    whole = new Map();
+  async function wholeList(kind, id, offset) {
+    const name = [kind, id, offset].join(" ");
+    if (!whole.has(name)) {
+      const data = await scholar(
         "graph/v1/paper/" +
           encodeURI(id) +
           (kind === "refs" ? "/references" : "/citations"),
-        { limit: 50, offset },
+        { limit: most, offset },
+      );
+      whole.set(name, {
+        works: distinct(
+          (data?.data || []).map((row) =>
+            fromScholar(row.citedPaper || row.citingPaper || {}),
+          ),
+        ),
+        next: !!data?.next,
+      });
+      if (whole.size > 4) whole.delete(whole.keys().next().value);
+    }
+    return whole.get(name);
+  }
+  async function byScholar(kind, seeds, page, newest) {
+    if (seeds.length > 1) throw problem("down");
+    const id = scholarId(seeds[0]);
+    if (!id) return nothing;
+    const at = (page - 1) * shown,
+      offset = at - (at % most),
+      { works, next } = await wholeList(kind, id, offset),
+      // Some records carry an impossible date far in the future.
+      when = (w) => (w.year < new Date().getFullYear() + 2 ? w.when : 0),
+      order = [...works].sort((a, b) =>
+        newest
+          ? when(b) - when(a) || b.cites - a.cites
+          : b.cites - a.cites || when(b) - when(a),
       ),
-      works = (data?.data || [])
-        .map((row) => fromScholar(row.citedPaper || row.citingPaper || {}))
-        .sort((a, b) => b.cites - a.cites);
+      end = at - offset + shown;
     return {
-      works: distinct(works),
-      total: data?.next ? 0 : offset + works.length,
-      more: data?.next ? page + 1 : 0,
+      works: order.slice(end - shown, end),
+      total: next || offset ? 0 : works.length,
+      more: end < works.length || next ? page + 1 : 0,
+      // Only this many were compared with each other.
+      ...((next || offset) && { within: most }),
     };
   }
-  // Some publishers keep these lists from Semantic Scholar. An empty answer about
-  // a paper that is known to have some must not look like the truth.
-  async function standIn(kind, seeds, page) {
-    const list = await byScholar(kind, seeds, page),
-      some = seeds.some((s) => (kind === "refs" ? s.refs.length : s.cites));
-    if (!list.works.length && page === 1 && some) throw problem("down");
-    return list;
-  }
+  // An empty answer about a paper that is known to have some must not look like
+  // the truth. Some publishers keep these lists from Semantic Scholar.
+  const known = (kind, seeds, page) => (list) =>
+    isEmpty(list) &&
+    (page > 1 ||
+      seeds.some((s) => (kind === "refs" ? s.refs.length : s.cites)));
   // Works that several of the starting papers cite come first.
   async function references(seeds, page = 1, newest = false) {
     const count = new Map(),
@@ -756,7 +866,9 @@ const Related = (() => {
     for (const s of seeds)
       for (const id of new Set(s.refs)) count.set(id, (count.get(id) || 0) + 1);
     if (!count.size)
-      return seeds.length > 1 ? nothing : byScholar("refs", seeds, page);
+      return seeds.length > 1
+        ? nothing
+        : byScholar("refs", seeds, page, newest);
     const mark = (list) => ({
       ...list,
       works: list.works.map((w) => ({ ...w, ...bond(w, seeds) })),
@@ -794,7 +906,8 @@ const Related = (() => {
           more: page * 50 < ids.length ? page + 1 : 0,
         };
       },
-      () => standIn("refs", seeds, page),
+      () => byScholar("refs", seeds, page, newest),
+      known("refs", seeds, page),
     );
   }
   // Some records carry an impossible date far in the future.
@@ -803,7 +916,9 @@ const Related = (() => {
   async function citations(seeds, page = 1, newest = false) {
     const ids = seeds.map((s) => s.id).filter(Boolean);
     if (!ids.length)
-      return seeds.length > 1 ? nothing : byScholar("cites", seeds, page);
+      return seeds.length > 1
+        ? nothing
+        : byScholar("cites", seeds, page, newest);
     return either(
       async () => {
         const list = await listed(
@@ -818,7 +933,8 @@ const Related = (() => {
           works: list.works.map((w) => ({ ...w, ...bond(w, seeds) })),
         };
       },
-      () => standIn("cites", seeds, page),
+      () => byScholar("cites", seeds, page, newest),
+      known("cites", seeds, page),
     );
   }
   async function search(text, page = 1) {

@@ -2,8 +2,10 @@
 // write into a folder: a complete backup file appears there shortly after
 // papers or notes change, and old ones are cleared away. Safari and Firefox do
 // not allow that, but a website may start a download. There, a complete backup
-// arrives in Downloads when the reader takes a break. The settings live in a
-// small database of their own, so the papers' database never has to change.
+// arrives in Downloads when the reader takes a break. A website never learns
+// whether a download arrived, so the reader is asked now and then. The settings
+// live in a small database of their own, so the papers' database never has to
+// change.
 const AutoBackup = (() => {
   const folders = typeof window.showDirectoryPicker === "function",
     access = { mode: "readwrite" },
@@ -27,11 +29,14 @@ const AutoBackup = (() => {
     longest: 3 * hour,
     gap: (mb) => within(3, (mb * 24) / 100, 24) * hour,
   };
+  // How long a reader's answer that a download arrived is relied on.
+  const trust = 30 * 24 * hour;
   let link,
     timer,
     working = 0,
     drawing = 0,
-    refocus = false;
+    refocus = false,
+    broken = false;
   // One backup at a time, also when the website is open in several tabs.
   const alone = (work) => navigator.locks.request("margin-auto-backup", work);
 
@@ -62,14 +67,25 @@ const AutoBackup = (() => {
       state.getAll(),
     ]);
     const state = Object.fromEntries(
-      keys.result.map((k, i) => [k, values.result[i]]),
-    );
-    return { ...state, on: !!(state.folder || state.downloads) };
+        keys.result.map((k, i) => [k, values.result[i]]),
+      ),
+      { folder, downloads, change, kept, copied, last, sure } = state,
+      version = db ? await Catalog.version(db) : copied;
+    return {
+      ...state,
+      on: !!(folder || downloads),
+      // The papers' database marks every change itself, together with the change.
+      // So one is never missed here, even when the page closed right after it.
+      waiting: change !== kept || version !== copied,
+      asking: !folder && !!last && !(last.time - sure < trust),
+    };
   }
-  const put = (values) =>
-    transact("readwrite", (state) => {
+  async function put(values) {
+    await transact("readwrite", (state) => {
       for (const [key, value] of Object.entries(values)) state.put(value, key);
     });
+    broken = false;
+  }
 
   // Milliseconds until the next automatic backup. A time in the future means
   // that the computer's clock was set back, so it no longer counts.
@@ -98,77 +114,94 @@ const AutoBackup = (() => {
   };
   const clock = (date, mark) =>
     two(date.getHours()) + mark + two(date.getMinutes());
-  async function sizeOf(folder, name) {
+  const nameFor = (day, time, n = 1) =>
+    T(
+      "MyPaperNotes-自動備份-{0}-{1}.mypapernotes",
+      day,
+      time + (n > 1 ? "-" + n : ""),
+    );
+  async function find(folder, name) {
     try {
-      return (await (await folder.getFileHandle(name)).getFile()).size;
+      return await (await folder.getFileHandle(name)).getFile();
     } catch (e) {
       if (e.name === "NotFoundError") return null;
       throw e;
     }
   }
-  async function freeName(folder, day) {
-    for (let n = 1; ; n++) {
-      const name = T(
-        "MyPaperNotes-自動備份-{0}{1}.mypapernotes",
-        day,
-        n > 1 ? "-" + n : "",
-      );
-      if ((await sizeOf(folder, name)) === null) return name;
-    }
-  }
-  async function write(folder, name, blob) {
-    const file = await folder.getFileHandle(name, { create: true }),
-      out = await file.createWritable();
+  // Whether a file still has the very content that this browser wrote. A backup
+  // that was interrupted leaves an empty file.
+  const ours = async (file, { size, mark, open }) =>
+    file.size
+      ? file.size === size && !!mark && (await MarginBackup.mark(file)) === mark
+      : !!open;
+  async function write(file, blob) {
+    const out = await file.createWritable();
     try {
       await out.write(blob);
-      // The earlier version stays in place until this moment.
+      // The file stays empty until the next step. When it is not, another
+      // program uses the same name, and its content must not be replaced.
+      if ((await file.getFile()).size) throw Error("The name is taken.");
       await out.close();
     } catch (e) {
       await out.abort().catch(() => {});
       throw e;
     }
-    if ((await file.getFile()).size !== blob.size)
-      throw Error("The backup is incomplete.");
   }
-  // One file a day, newest last. A file is only replaced or removed when this
-  // browser wrote it and its size is still the one that was written. Anything
-  // else in the folder belongs to the reader.
-  async function store(folder, files, blob, day, remember) {
-    const others = files.filter((f) => f.day !== day);
-    let entry = files.find((f) => f.day === day);
-    const fresh =
-      !entry || !entry.sizes.includes(await sizeOf(folder, entry.name));
-    if (fresh) entry = { day, name: await freeName(folder, day), sizes: [0] };
-    // Left behind when the computer or browser stopped in the middle of a write.
-    for (const { name } of files)
-      await folder.removeEntry(name + ".crswap").catch(() => {});
-    // Noted first, so a file that gets interrupted is recognised next time.
-    await remember([
-      ...others,
-      { ...entry, sizes: [...entry.sizes, blob.size] },
-    ]);
+  // Every backup is a new file, and it is read back before an earlier one goes.
+  // Of each day the last one stays, for the last five days with a backup. The
+  // list has them in the order in which they were written. A file only goes
+  // when its content is known. Whatever else is in the folder, or has taken the
+  // place of a backup, belongs to the reader.
+  async function store(folder, files, blob, day, time, note) {
+    const entry = { day, size: blob.size, mark: await MarginBackup.mark(blob) };
+    let file;
+    for (let n = 1; !file; n++) {
+      entry.name = nameFor(day, time, n);
+      if (await find(folder, entry.name)) continue;
+      // Noted first, so an interrupted backup is recognised next time.
+      await note([...files, { ...entry, open: true }]);
+      file = await folder.getFileHandle(entry.name, { create: true });
+      if ((await file.getFile()).size) file = null;
+    }
     try {
-      await write(folder, entry.name, blob);
+      await write(file, blob);
+      const written = await file.getFile();
+      if (!(await ours(written, entry))) throw Error("The file has changed.");
+      await MarginBackup.verify(written);
     } catch (e) {
-      if (fresh) await folder.removeEntry(entry.name).catch(() => {});
+      const left = await find(folder, entry.name).catch(() => null);
+      if (left && (await ours(left, { ...entry, open: true }).catch(() => 0)))
+        await folder
+          .removeEntry(entry.name)
+          .then(() => note(files))
+          .catch(() => {});
       throw e;
     }
-    const kept = [{ ...entry, sizes: [blob.size] }];
-    for (const f of others.reverse()) {
-      const size = await sizeOf(folder, f.name);
-      if (!f.sizes.includes(size)) continue;
-      if (size && kept.length < keep) kept.push(f);
-      else await folder.removeEntry(f.name).catch(() => kept.push(f));
-    }
+    await note([...files, entry]);
+    const kept = [entry],
+      days = new Set([day]);
+    for (const old of [...files].reverse())
+      try {
+        const file = await find(folder, old.name);
+        if (!file) continue;
+        const good = !old.open && file.size === old.size;
+        if (good && !days.has(old.day) && days.size < keep) {
+          days.add(old.day);
+          kept.push(old);
+        } else if (await ours(file, old)) await folder.removeEntry(old.name);
+      } catch {
+        // It cannot be read or removed now. The next backup tries again.
+        kept.push(old);
+      }
     return kept.reverse();
   }
 
   async function backup(manual) {
     const state = await read(),
-      { folder, files = [], change, latest = 0, last, copies = 0 } = state,
+      { folder, files = [], change, latest = 0, last } = state,
       now = Date.now();
     if (!state.on) return "current";
-    if (!manual && (change === state.kept || wait(state, document.hidden)))
+    if (!manual && (!state.waiting || wait(state, document.hidden)))
       return "current";
     if (folder && (await folder.queryPermission(access)) !== "granted")
       return "paused";
@@ -177,42 +210,26 @@ const AutoBackup = (() => {
     const data = await MarginBackup.snapshot(db);
     // An empty library must never push out a backup that has papers in it.
     if (!data.docs.length) {
-      await put({ kept: change, tried: null });
+      await put({ kept: change, copied: data.version, tried: null });
       return "empty";
     }
-    const blob = MarginBackup.encode(
-      data,
-      Object.fromEntries(MarginBackup.prefs.map((k) => [k, readPreference(k)])),
-    );
-    // Read it back the way a restore does before it replaces anything.
-    try {
-      await MarginBackup.decode(blob);
-    } catch (e) {
-      throw Object.assign(Error(e.message), { name: "BadBackup" });
-    }
+    const { blob } = await MarginBackup.create(data),
+      time = clock(new Date(), "");
     if (folder)
       await put({
-        files: await store(folder, files, blob, today(), (files) =>
+        files: await store(folder, files, blob, today(), time, (files) =>
           put({ files }),
         ),
       });
-    else
-      MarginBackup.download(
-        blob,
-        T(
-          "MyPaperNotes-自動備份-{0}-{1}.mypapernotes",
-          today(),
-          clock(new Date(), ""),
-        ),
-      );
+    else MarginBackup.download(blob, nameFor(today(), time));
     await put({
       kept: change,
+      copied: data.version,
       last: { time: Date.now(), size: blob.size },
       // The gap counts from the newest change in this backup, so catching up on
       // an earlier visit does not hold back the work of this one.
       tried: { time: latest, size: blob.size },
       problem: "",
-      copies: copies + 1,
     });
     return folder ? "saved" : "downloaded";
   }
@@ -249,7 +266,7 @@ const AutoBackup = (() => {
     try {
       result = await alone(() => backup(manual));
     } catch (error) {
-      await report(error).catch(() => {});
+      await report(error).catch(() => (broken = true));
     }
     working--;
     draw();
@@ -264,14 +281,15 @@ const AutoBackup = (() => {
     if (!working) await run(true);
   }
   async function plan() {
+    clearTimeout(timer);
+    if (!db) return (timer = setTimeout(plan, 1000));
     const state = await read();
     clearTimeout(timer);
-    if (!state.on || state.change === state.kept) return;
+    if (!state.on || !state.waiting) return;
     // Never at once, because the page may just be opening or closing.
     timer = setTimeout(run, Math.max(5000, wait(state, document.hidden)));
   }
-  // A mark in the database also covers a tab that closes before the backup:
-  // the next visit then catches up.
+  // Notes the time of a change, which decides when its backup is due.
   async function changed() {
     try {
       const { on, change, kept, since } = await read(),
@@ -282,9 +300,11 @@ const AutoBackup = (() => {
         since: change === kept ? time : since || time,
         latest: time,
       });
-      draw();
-      await plan();
-    } catch {}
+    } catch {
+      broken = true;
+    }
+    draw();
+    plan().catch(() => {});
   }
 
   async function choose() {
@@ -324,6 +344,15 @@ const AutoBackup = (() => {
     } finally {
       working--;
     }
+    await run(true);
+  }
+  // What the reader sees in Downloads. Without a file there, the panel with the
+  // advice opens and another download starts.
+  async function arrived(yes) {
+    if (working) return;
+    await put({ sure: yes ? Date.now() : 0 }).catch(() => (broken = true));
+    if (yes) return draw();
+    if (!$("#autoBackup")) LibraryTools.view();
     await run(true);
   }
   // Chrome only shows its question in response to a click.
@@ -373,7 +402,20 @@ const AutoBackup = (() => {
     change: () =>
       B("folder", T("換資料夾"), "AutoBackup.choose()", "shelf-outline"),
     stop: () => B("x", T("關閉自動備份"), "AutoBackup.stop()", "shelf-outline"),
+    answers: () =>
+      B("check", T("有，收到了"), "AutoBackup.arrived(true)", "green") +
+      B(
+        "download",
+        T("沒有，再下載一次"),
+        "AutoBackup.arrived(false)",
+        "shelf-outline",
+      ),
   };
+  const question = ({ last }) =>
+    T(
+      "備份檔已經交給瀏覽器下載（{0}）。「下載項目」（Downloads）裡看得到嗎？",
+      when(last.time),
+    );
   // The wording of the browser's own buttons and settings.
   const chinese = /^zh/.test(navigator.language),
     always = chinese ? "每次造訪時允許" : "Allow on every visit",
@@ -401,7 +443,11 @@ const AutoBackup = (() => {
       always,
     );
   // The home page stays quiet unless the backup needs the reader.
-  function homeLine(mode, { folder, last, problem, change, kept }) {
+  function homeLine(mode, state) {
+    const { folder, last, sure, problem } = state;
+    if (mode === "broken") return "<p>" + lost() + "</p>";
+    if (mode === "asking")
+      return "<p>" + question(state) + "</p>" + button.answers();
     if (mode === "paused")
       return "<p>" + paused(folder) + "</p>" + button.resume();
     if (mode === "failed")
@@ -415,14 +461,14 @@ const AutoBackup = (() => {
         (folder ? button.change() : "")
       );
     // Downloads can be hours apart, so changes may still be waiting for one.
-    const waiting = !folder && !working && change !== kept;
+    const waiting = !folder && !working && state.waiting;
     return (
-      (waiting ? "" : I("check")) +
+      (waiting ? "" : I(folder || sure > last?.time ? "check" : "download")) +
       "<span>" +
       (working
         ? T("正在自動備份…")
         : last
-          ? (folder ? T("上次自動備份：") : T("上次下載備份：")) +
+          ? (folder ? T("上次自動備份：") : T("上次送出下載：")) +
             when(last.time) +
             (waiting ? T("，之後有新的變動") : "")
           : waiting
@@ -432,8 +478,16 @@ const AutoBackup = (() => {
       (waiting ? button.save("shelf-outline") : "")
     );
   }
+  const lost = () =>
+    "<strong>" +
+    T("自動備份停住了。") +
+    "</strong>" +
+    T(
+      "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「備份與設定」匯出一份備份。",
+    );
   function settings(mode, state) {
-    const { folder, last, problem, change, kept, copies } = state;
+    const { folder, last, problem, waiting } = state;
+    if (mode === "broken") return [lost(), "", ""];
     if (mode === "off" && !folders)
       return [
         T(
@@ -468,28 +522,26 @@ const AutoBackup = (() => {
         E(T.known(problem) ? problem : "");
       main = button.again();
     } else if (working) text = T("正在備份…");
-    else if (last) {
-      const more =
-        (copies === 1 && !folder
-          ? T("請到「下載項目」（Downloads）確認有這個檔案。")
-          : "") + (change === kept ? "" : T("有新的變動，稍後會自動備份。"));
+    else if (mode === "asking") {
+      text = question(state);
+      main = button.answers();
+    } else if (last)
       text =
         T(
           "上次備份：{0} · {1} MB",
           when(last.time),
           Math.max(0.1, last.size / 1048576).toFixed(1),
-        ) + (more && T("。{0}", more));
-    } else
-      text =
-        change === kept
-          ? T("已開啟，匯入論文後就會開始備份。")
-          : T("已開啟，稍後會存第一份備份。");
+        ) + (waiting ? T("。{0}", T("有新的變動，稍後會自動備份。")) : "");
+    else
+      text = waiting
+        ? T("已開啟，稍後會存第一份備份。")
+        : T("已開啟，匯入論文後就會開始備份。");
     if (!folder)
       return [
         text,
         main + button.stop(),
         T(
-          "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。",
+          "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。瀏覽器不會告訴網站檔案有沒有存好，請偶爾到「下載項目」（Downloads）看一下。",
         ) +
           "<br>" +
           T("沒看到檔案時，") +
@@ -505,7 +557,7 @@ const AutoBackup = (() => {
       text,
       main + button.change() + button.stop(),
       T(
-        "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每天一個檔案，保留最近 {1} 個。需要時按「還原備份」，選日期最新的檔案。",
+        "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「還原備份」，選日期最新的檔案。",
         E(folder.name),
         keep,
       ),
@@ -524,13 +576,19 @@ const AutoBackup = (() => {
             ? "paused"
             : state.problem && !working
               ? "failed"
-              : "on";
-    } catch {}
+              : broken
+                ? "broken"
+                : state.asking && !working
+                  ? "asking"
+                  : "on";
+    } catch {
+      mode = "broken";
+    }
     if (turn !== drawing) return;
     const line = $("#backupStatus"),
       box = $("#autoBackup");
     line.hidden = mode === "off";
-    line.classList.toggle("needs-you", mode === "paused" || mode === "failed");
+    line.classList.toggle("needs-you", !["off", "on"].includes(mode));
     line.innerHTML = mode === "off" ? "" : homeLine(mode, state);
     if (!box) return;
     const [text, buttons, note] = settings(mode, state),
@@ -563,6 +621,7 @@ const AutoBackup = (() => {
     choose,
     start,
     resume,
+    arrived,
     save,
     stop,
     draw,

@@ -296,8 +296,117 @@ test("Contact information ends at the email. Ordinary sentences and real heading
   );
 });
 
+// The article as it is shown: every piece of text in its own element, with the
+// publication details at the end. Selects from one word to another.
+function selection(doc, from, to) {
+  const flow = F.build(doc),
+    roots = [...flow.pages.flat(), ...flow.publication].map((r) => {
+      const root = {
+        dataset: {
+          p: String(r.i),
+          text: "1",
+          start: String(r.s),
+          end: String(r.e),
+        },
+        textContent: r.text,
+        closest: () => root,
+        contains: (node) => node === root,
+        ownerDocument: {
+          createRange: () => ({
+            selectNodeContents() {},
+            setEnd(_, at) {
+              this.end = at;
+            },
+            toString() {
+              return r.text.slice(0, this.end);
+            },
+          }),
+        },
+      };
+      return root;
+    });
+  const at = (word) => roots.findIndex((r) => r.textContent.includes(word)),
+    [a, b] = [at(from), at(to)];
+  assert.ok(a >= 0 && b >= a, from + " … " + to);
+  return A.capture(
+    doc,
+    { contains: () => true, querySelectorAll: () => roots },
+    {
+      startContainer: roots[a],
+      startOffset: roots[a].textContent.indexOf(from),
+      endContainer: roots[b],
+      endOffset: roots[b].textContent.indexOf(to) + to.length,
+      intersectsNode: (root) => {
+        const n = roots.indexOf(root);
+        return n >= a && n <= b;
+      },
+    },
+  );
+}
+test("A selection into the publication details at the end can be marked", () => {
+  const contact = "Contact Information: Email: reader@example.org.";
+  const check = (d, from, to, texts) => {
+    const ranges = selection(d, from, to);
+    assert.deepEqual(
+      ranges.map((r) => r.t),
+      texts,
+    );
+    assert.ok(ranges.every((r) => A.valid(d, r)));
+    assert.ok(A.apply(d, ranges, "mint"));
+    assert.equal(d.marks.at(-1).t, texts.join("\n"));
+    return ranges;
+  };
+  // The details stand before the last paragraph in the text of the page.
+  const page =
+      "1 Introduction\nReaders met at school.\n\n" +
+      contact +
+      " Readers discussed funding: a recurring theme.\n2 Methods\nReaders wrote notes.",
+    one = check(paper([page]), "wrote notes.", "Contact Information", [
+      "wrote notes.",
+      "Contact Information",
+    ]);
+  assert.ok(one[0].s > one[1].e, "backwards in the text of the page");
+  // Over everything between them, and over two pages.
+  check(paper([page]), "Readers discussed", "Email", [
+    "Readers discussed funding: a recurring theme. 2 Methods Readers wrote notes.",
+    "Contact Information: Email",
+  ]);
+  const two = check(
+    paper([page, "3 Results\nReaders wrote notes."]),
+    "recurring theme",
+    contact,
+    [
+      "recurring theme. 2 Methods Readers wrote notes.",
+      "3 Results Readers wrote notes.",
+      contact,
+    ],
+  );
+  assert.deepEqual(
+    two.map((r) => r.i),
+    [0, 1, 0],
+  );
+  // A sentence that the details interrupt keeps both of its parts.
+  check(
+    paper([
+      "1 Introduction\nWe asked the readers\n" + contact + "\nabout their day.",
+    ]),
+    "asked the readers",
+    "reader@example.org.",
+    ["asked the readers", "about their day.", contact],
+  );
+  // Neighbours with nothing but space between them are still one range.
+  check(
+    paper(["1 Introduction\nOne idea.\n\nAnother idea."]),
+    "One idea",
+    "Another",
+    ["One idea. Another"],
+  );
+});
+
 test("Research context leaves out publication notes and still links to the right PDF positions", () => {
-  const Evidence = Function(src("evidence") + "\nreturn Evidence")();
+  const Evidence = Function(
+    src("annotations") + src("evidence") + "\nreturn Evidence",
+  )();
   const d = paper([
     "We asked readers\n" + publisherBox + "\nabout their reading habits.",
   ]);
@@ -308,11 +417,11 @@ test("Research context leaves out publication notes and still links to the right
     assert.doesNotMatch(t, /Funding|Email|ORCID/i);
   }
   assert.equal(
-    Evidence.selection(d, 0, "habits")[0].t.trim(),
+    Evidence.selection(d, { i: 0, t: "habits" }).refs[0].t.trim(),
     "about their reading habits.",
   );
   assert.match(
-    Evidence.selection(d, 0, "This work was supported")[0].t,
+    Evidence.selection(d, { i: 0, t: "This work was supported" }).refs[0].t,
     /Funding/,
   );
   assert.match(
@@ -337,5 +446,160 @@ test("A journal correspondence line can lack a colon. A new sentence about the s
       "The participants described their routines.",
       "The data suggest a change in reading behaviour.",
     ],
+  );
+});
+
+// A long paper: ten paragraphs on each page, with marks, notes and formats that
+// partly cover each other, and some in a translation. "reads" counts how often
+// the places of the marks are looked at.
+function marked(pages, count) {
+  const line = "Readers wrote notes in the margins of page ",
+    d = paper(
+      Array.from({ length: pages }, (_, i) =>
+        Array.from({ length: 10 }, (_, n) => line + i + "." + n + ".").join(
+          "\n\n",
+        ),
+      ),
+    ),
+    reads = { count: 0 };
+  const flow = F.build(d),
+    blocks = [...flow.blocks.values()];
+  d.paragraphTranslations = {
+    [blocks[3].key]: {
+      source: blocks[3].source,
+      text: "讀者在書頁邊緣寫筆記。",
+    },
+  };
+  d.formats = [];
+  const row = (ranges, more) =>
+    Object.defineProperty({ ...more }, "ranges", {
+      enumerable: true,
+      get() {
+        reads.count++;
+        return ranges;
+      },
+    });
+  for (let n = 0; n < count; n++) {
+    const b = blocks[(n * 7) % blocks.length],
+      s = b.s + (n % 5),
+      e = s + 9 + (n % 11),
+      ranges = [{ i: b.i, layer: 1, s, e, t: d.parts[b.i][1].slice(s, e) }];
+    if (n % 25 === 0)
+      ranges[0] = {
+        i: 0,
+        layer: 2,
+        block: blocks[3].key,
+        s: 0,
+        e: 2,
+        t: "讀者",
+      };
+    if (n % 40 === 1) ranges[0].t = "moved";
+    [d.marks, d.notes, d.formats][n % 3].push(
+      row(ranges, {
+        color: "mint",
+        kind: "bold",
+        ...(n % 10 === 4 && { muted: true }),
+      }),
+    );
+  }
+  return { d, flow, blocks, reads };
+}
+const drawn = (() => {
+  const app = src("app");
+  return (doc, flow, art = null) =>
+    Function(
+      "doc",
+      "flow",
+      "Annotations",
+      "art",
+      `const E = (s) => s, raw = false;
+      ${app.slice(app.indexOf("let inkPlaces = null;"), app.indexOf("function listenButton("))}
+      ${app.slice(app.indexOf("function refreshInk() {"), app.indexOf("function visiblePosition() {"))}
+      return {
+        refreshInk,
+        all: () => drawingInk(() => flow.pages.flat().map((r) => rootText(r.i, 1, r.s, r.e))),
+        one: (r) => rootText(r.i, 1, r.s, r.e),
+        translated: (key, text) => rootText(0, 2, 0, text.length, "", key),
+      };`,
+    )(doc, flow, A, art);
+})();
+test("Drawing a long paper looks at every mark once, and shows the same as looking each time", () => {
+  for (const [pages, count] of [
+    [50, 250],
+    [100, 500],
+    [200, 1000],
+  ]) {
+    const { d, flow, reads } = marked(pages, count),
+      page = drawn(d, flow);
+    reads.count = 0;
+    const all = page.all();
+    assert.equal(all.length, pages * 10);
+    assert.ok(reads.count <= count, reads.count + " looks at " + count);
+    // The earlier way: go through all marks for a single piece of text.
+    for (const n of [0, 1, 7, 14, 70, pages * 10 - 1]) {
+      const r = flow.pages.flat()[n],
+        near = [];
+      for (const [rows, type] of [
+        [d.marks, "m"],
+        [d.notes, "n"],
+        [d.formats, "f"],
+      ])
+        rows.forEach((row, index) => {
+          for (const at of row.muted ? [] : row.ranges)
+            if (
+              at.i === r.i &&
+              at.layer === 1 &&
+              at.block === undefined &&
+              A.valid(d, at)
+            )
+              near.push({ ...at, code: type + index, row, note: type === "n" });
+        });
+      const html = A.paint(d.parts[r.i][1], near, (s) => s)(r.s, r.e);
+      assert.ok(all[n].endsWith(">" + html + "</span>"), html);
+      assert.equal(page.one(r), all[n]);
+    }
+    assert.ok(all.join("").includes("<mark"));
+    const { key, source } = flow.blocks.get(flow.pages[0][3].key),
+      { text } = d.paragraphTranslations[key];
+    assert.ok(source);
+    assert.match(page.translated(key, text), /<mark[^>]*>讀者<\/mark>/);
+  }
+});
+test("Changing one mark only draws the pieces again that have marks", () => {
+  const { d, flow } = marked(20, 30),
+    changed = [];
+  const page = drawn(d, flow),
+    roots = flow.pages.flat().map((r, n) => {
+      const html = page.one(r).replace(/^<span[^>]*>|<\/span>$/g, "");
+      return {
+        dataset: { p: r.i, text: 1, start: r.s, end: r.e },
+        now: html,
+        get firstElementChild() {
+          return this.now.includes("<mark") ? {} : null;
+        },
+        set innerHTML(next) {
+          changed.push(n);
+          this.now = next;
+        },
+      };
+    }),
+    { refreshInk } = drawn(d, flow, { querySelectorAll: () => roots });
+  const before = roots.map((r) => r.now),
+    has = (html) => html.includes("<mark"),
+    r = flow.pages.flat()[199];
+  assert.ok(!has(before[199]));
+  d.marks.push({
+    color: "sky",
+    ranges: [{ i: r.i, layer: 1, s: r.s, e: r.s + 7, t: "Readers" }],
+  });
+  refreshInk();
+  assert.match(roots[199].now, /<mark[^>]* sky[^>]*>Readers<\/mark>/);
+  assert.equal(changed.length, before.filter(has).length + 1);
+  // Without the last mark, the piece is plain again.
+  d.marks.pop();
+  refreshInk();
+  assert.deepEqual(
+    roots.map((root) => root.now),
+    before,
   );
 });

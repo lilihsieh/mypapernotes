@@ -1,75 +1,38 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { handle, origin } from "../scripts/local.mjs";
+import { offlineWorker } from "../scripts/margin-offline.mjs";
+import { before, folder, start, stores, workerFor } from "./worker.mjs";
 const host = new URL(origin).host;
 const load = (path) =>
   handle(new Request(origin + path, { headers: { host } }));
-const folder = "https://reader.github.io/mypapernotes/public/",
-  before = "https://reader.github.io/margin/public/",
-  earlier = [
+const earlier = [
     "margin-shell-988b36f51e811463",
     "margin-shell-5f60f51a5f562783",
     "margin-shell-276785bd2dd27caf",
     "margin-shell-ec996482bb9719e0",
   ],
   last = earlier.at(-1);
-// The offline worker with a browser's storage, which all addresses of a website share.
-function worker(stored = {}, { html = 'id="shelfTitle"', pages = [] } = {}) {
-  const at = (file) => new URL(file.url ?? file, folder).href,
-    on = {},
-    all = new Map(
-      Object.entries(stored).map(([name, urls]) => [
-        name,
-        new Map(urls.map((url) => [url, new Response("file " + url)])),
-      ]),
-    ),
-    caches = {
-      keys: async () => [...all.keys()],
-      delete: async (name) => all.delete(name),
-      async open(name) {
-        if (!all.has(name)) all.set(name, new Map());
-        const files = all.get(name);
-        return {
-          put: async (file, reply) => void files.set(at(file), reply),
-          match: async (file) => files.get(at(file)),
-          delete: async (file) => files.delete(at(file)),
-          keys: async () => [...files.keys()].map((url) => ({ url })),
-        };
-      },
-    },
-    self = {
-      location: new URL("sw.js", folder),
-      addEventListener: (type, work) => (on[type] = work),
-      clients: {
-        claim: async () => {},
-        matchAll: async ({ includeUncontrolled }) =>
-          includeUncontrolled ? pages.map((url) => ({ url })) : [],
-      },
-    };
-  Function(
-    "self",
-    "caches",
-    "fetch",
-    "Request",
-    readFileSync("public/sw.js", "utf8"),
-  )(
-    self,
-    caches,
-    async ({ url }) => new Response(url === folder ? html : "file " + url),
-    class {
-      constructor(path) {
-        this.url = at(path);
-      }
-    },
-  );
-  const run = (type) => {
-    let done;
-    on[type]({ waitUntil: (work) => (done = work) });
-    return done;
-  };
-  return { all, on, run };
-}
+// The offline worker of a small website.
+const small = { "./": "page", "app.js": "script" };
+const worker = (stored, pages) =>
+  start(workerFor(small, "v1"), {
+    all: stores(stored),
+    site: (path) => small[path],
+    pages,
+  });
 test("The place where the website starts is stable and all offline resources are available", async () => {
   const page = await load("/");
   const html = await page.text();
@@ -80,7 +43,8 @@ test("The place where the website starts is stable and all offline resources are
   const at = (path) => new URL(path, origin).pathname;
   assert.equal(at(manifest.start_url), "/");
   const sw = await (await load("/sw.js")).text();
-  const paths = JSON.parse(sw.match(/const PATHS\s*=\s*(\[.*\]);/)[1]).map(at);
+  const files = JSON.parse(sw.match(/const FILES = (\{[^}]*\});/)[1]),
+    paths = Object.keys(files).map(at);
   for (const entry of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = new URL(entry[1], origin);
     if (url.origin === origin)
@@ -121,22 +85,19 @@ test("The website starts and works offline from the subfolder that GitHub Pages 
   assert.equal(at(manifest.scope), folder);
   for (const { src } of manifest.icons) inside(src);
 
-  const { all, on, run } = worker({}, { html });
+  // The real worker with the real files, which it compares with its list.
+  const { all, open, run, ask } = start(readFileSync("public/sw.js", "utf8"), {
+    site: (path) =>
+      readFileSync("public/" + (path === "./" ? "index.html" : path)),
+  });
   await run("install");
   const [kept] = all.values();
   for (const url of kept.keys()) inside(url);
-  const open = (url) => {
-    let reply;
-    on.fetch({
-      request: { method: "GET", url },
-      respondWith: (r) => (reply = r),
-    });
-    return reply;
-  };
+  assert.equal((await ask("check")).left, 0);
   assert.equal(await (await open(folder)).text(), html);
   assert.equal(
     await (await open(folder + "app.js?v=13")).text(),
-    "file " + folder + "app.js",
+    readFileSync("public/app.js", "utf8"),
   );
   assert.equal(open("https://reader.github.io/app.js"), undefined);
 });
@@ -164,10 +125,9 @@ test("The former address leads to this one in the browsers that know it", async 
   assert.equal(all.size, earlier.length + 2);
 });
 test("A page that is still open at the former address keeps its files", async () => {
-  const { all, run } = worker(
-    { [last]: [before, before + "app.js"] },
-    { pages: [before] },
-  );
+  const { all, run } = worker({ [last]: [before, before + "app.js"] }, [
+    before,
+  ]);
   await run("install");
   await run("activate");
   assert.ok(all.get(last).has(before + "app.js"));
@@ -254,12 +214,75 @@ test("Mac reader supports Gemini sessions and translation with a simulated provi
   assert.equal(result.status, 200);
   assert.match(await result.text(), /人們閱讀論文/);
 });
-test("Build refuses private documents in public before generating a new cache", async (t) => {
-  const { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } =
-    await import("node:fs");
-  const { join, resolve } = await import("node:path");
-  const { tmpdir } = await import("node:os");
-  const { spawnSync } = await import("node:child_process");
+test("The offline worker belongs to the files that are here now", () => {
+  assert.ok(
+    readFileSync("public/sw.js", "utf8") === offlineWorker().text,
+    "run npm run build",
+  );
+});
+test("A release is refused with files that are not on the list, keys or an old offline worker", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "mypapernotes-release-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (git("init", "-q").status !== 0) return t.skip("git is not installed");
+  for (const name of [
+    ".github",
+    ".gitignore",
+    ".nojekyll",
+    "README.md",
+    "Start-MyPaperNotes.command",
+    "index.html",
+    "lib",
+    "package.json",
+    "public",
+    "scripts",
+  ])
+    cpSync(name, join(cwd, name), { recursive: true });
+  mkdirSync(join(cwd, "tests"));
+  const check = () => {
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      ["scripts/check-release.mjs"],
+      { cwd, encoding: "utf8" },
+    );
+    return { status, said: stdout + stderr };
+  };
+  git("add", "-A");
+  const fine = check();
+  assert.equal(fine.status, 0, fine.said);
+  const put = (name, text) => writeFileSync(join(cwd, name), text);
+  // The project ignores these, so a push does not take them along.
+  put("thesis.pdf", "%PDF-");
+  put("papers.mypapernotes", "backup");
+  assert.equal(check().status, 0);
+  for (const [name, text, expected] of [
+    ["notes.txt", "my notes", /不在發布清單內：notes\.txt/],
+    ["tests/letter.docx", "private", /不在發布清單內：tests\/letter\.docx/],
+    ["public/extra.js", "", /不在發布清單內：public\/extra\.js/],
+    [
+      "tests/key.test.mjs",
+      "AIza" + "x".repeat(35),
+      /疑似金鑰的內容：tests\/key\.test\.mjs/,
+    ],
+  ])
+    for (const added of [false, true]) {
+      put(name, text);
+      if (added) git("add", name);
+      const { status, said } = check();
+      assert.equal(status, 1, name);
+      assert.match(said, expected);
+      git("rm", "-q", "--cached", name);
+      rmSync(join(cwd, name));
+    }
+  const style = readFileSync("public/style.css");
+  put("public/style.css", style + "\n/* changed */");
+  assert.match(check().said, /sw\.js 不是最新的/);
+  put("public/style.css", style);
+  rmSync(join(cwd, "public/app.js"));
+  assert.match(check().said, /缺少檔案：public\/app\.js/);
+  assert.equal(check().status, 1);
+});
+test("Build refuses private documents in public before generating a new cache", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "mypapernotes-build-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "public"));

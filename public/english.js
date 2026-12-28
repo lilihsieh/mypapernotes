@@ -64,8 +64,18 @@ const englishText = {
 
   // Reader
   關閉: "Close",
-  "儲存失敗，請檢查瀏覽器空間或重新整理網頁。":
-    "Could not save. Check the browser’s storage space or reload the page.",
+  "另一個分頁也改過這篇論文，兩邊的內容已經合併。":
+    "This paper was also changed in another tab. Both versions are now joined.",
+  "另一個分頁剛才也改了這篇論文。":
+    "Another tab has just changed this paper as well.",
+  "「{0}」有內容還沒存好": "“{0}” has changes that are not saved yet",
+  "你剛才寫的內容可以先下載。": "You can download what you wrote.",
+  "請先不要關閉這個分頁。": "Please keep this tab open.",
+  下載筆記: "Download notes",
+  已經存好了: "Saved",
+  "筆記還沒存好，內容留在編輯框裡。":
+    "The note is not saved yet. Your text is still in the editor.",
+  "研究卡還沒存好。": "The research card is not saved yet.",
   載入我的論文: "Loading your library",
   "請先關閉其他開著舊版網站的分頁，論文會自動載入。":
     "Close other tabs that have an older version of this site open. Your papers then load by themselves.",
@@ -190,6 +200,9 @@ const englishText = {
   輸入研究方向或英文關鍵字: "Enter your research topic or keywords",
   "啟用 AI 後，可分析論文與研究方向的關聯。":
     "With AI connected, you can see how a paper relates to your topic.",
+  "還可以輸入 {0} 字。": "{0:more character fits|more characters fit}.",
+  "研究方向最多 {0} 字，現在有 {1} 字。請縮短後再儲存。":
+    "A research topic can have at most {0} characters, and this one has {1}. Please shorten it before you save.",
   儲存: "Save",
   "無法儲存顯示名稱，請檢查瀏覽器的儲存空間與權限。":
     "Could not save the display name. Check the browser’s storage space and permissions.",
@@ -327,6 +340,11 @@ const englishText = {
   "挑選相關段落…": "Choosing related passages…",
   "分析與研究方向的關聯…": "Comparing the paper with your topic…",
   "{0} 頁沒有可讀文字。": "{0:page has|pages have} no readable text. ",
+  "這些頁面沒有辨識出文字，原本的內容沒有改變。":
+    "No text was found on these pages. Nothing was changed.",
+  "已辨識 {0} 頁文字。": "Text was read from {0:page|pages}.",
+  "要整理研究卡，請按「分析這篇論文」。":
+    " To make a research card, choose Analyze this paper.",
   辨識掃描頁: "Recognize scanned pages",
   連接: "Connect",
   "一次整理研究卡、核對出處，或用繁體中文提問。使用自己的免費專案金鑰。":
@@ -349,6 +367,8 @@ const englishText = {
   複製和出處: "Copy with source",
   存入筆記: "Save to notes",
   "延伸想法 · 待驗證": "Ideas · not verified",
+  "研究方向太長，這裡只用了前 {0} 字。":
+    "Your research topic is long, so only its first {0} characters were used here.",
   分析與論文的關聯: "Compare with this paper",
   "只傳本篇論文節錄、問題與必要的追問脈絡。問答保存在本機。":
     "Only excerpts of this paper, your question and the answer before it are sent. The answers stay on this device.",
@@ -364,8 +384,15 @@ const englishText = {
   "只清除這篇論文的問答？已儲存的筆記會保留。":
     "Clear the questions and answers of this paper? Saved notes are kept.",
   "[AI] {0}\n{1}\n依據：": "[AI] {0}\n{1}\nSources: ",
+  "[AI] {0}\n{1}\n相關段落，不一定是出處：":
+    "[AI] {0}\n{1}\nRelated passages, not necessarily the source: ",
+  無: "none",
   "已加入這篇論文的筆記。": "Added to the notes of this paper.",
   複製答案: "Copy the answer",
+  "無法確定選取的文字對應哪一段原文，下面是相關的段落，請自行核對。":
+    "It is not certain which passage of the paper the selected text belongs to. The passages below are related. Please check them yourself.",
+  "無法確定選取的文字對應哪一段原文，所以沒有標出處。":
+    "It is not certain which passage of the paper the selected text belongs to, so no source is given.",
   "這篇論文需要先辨識掃描頁。":
     "The scanned pages of this paper have to be recognized first.",
   "比對這篇論文的段落…": "Looking through the paper…",
@@ -409,8 +436,6 @@ const englishText = {
   "辨識掃描頁 {0} / {1}": "Recognizing scanned page {0} / {1}",
 
   // Automatic backup
-  "MyPaperNotes-自動備份-{0}{1}.mypapernotes":
-    "MyPaperNotes-auto-backup-{0}{1}.mypapernotes",
   "MyPaperNotes-自動備份-{0}-{1}.mypapernotes":
     "MyPaperNotes-auto-backup-{0}-{1}.mypapernotes",
   "{0}這份備份會無法還原，所以這次沒有存檔。之前的備份都還在。請重新打開瀏覽器再試。":
@@ -443,6 +468,10 @@ const englishText = {
   繼續自動備份: "Resume automatic backup",
   換資料夾: "Change folder",
   關閉自動備份: "Turn off automatic backup",
+  "有，收到了": "Yes, it is there",
+  "沒有，再下載一次": "No, download it again",
+  "備份檔已經交給瀏覽器下載（{0}）。「下載項目」（Downloads）裡看得到嗎？":
+    "Your browser was asked to download a backup file ({0}). Can you see it in Downloads?",
   "請在瀏覽器的設定裡，允許這個網站下載檔案。":
     "allow this site to download files in the browser’s settings.",
   "請打開 Safari 的{0}，把 {1} 設為「{2}」。":
@@ -452,9 +481,12 @@ const englishText = {
   "瀏覽器要你再同意一次，才能存到「{0}」。選「{1}」，之後就不會再問。":
     "The browser needs your permission once more to save to “{0}”. Choose “{1}”, and it will not ask again.",
   "自動備份沒有成功。": "The automatic backup did not work. ",
+  "自動備份停住了。": "Automatic backup has stopped. ",
+  "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「備份與設定」匯出一份備份。":
+    "The browser cannot read or save the record of your backups. Your papers and notes have not changed. Reload the page, or export a backup under “Backup and settings”.",
   "正在自動備份…": "Backing up…",
   "上次自動備份：": "Last automatic backup: ",
-  "上次下載備份：": "Last downloaded backup: ",
+  "上次送出下載：": "Last download: ",
   "，之後有新的變動": ", with new changes since then",
   "已開啟自動備份，稍後會下載第一份":
     "Automatic backup is on. The first file is downloaded soon",
@@ -472,8 +504,6 @@ const englishText = {
     "First make a new folder in Documents, for example “Paper backups”, and choose that one. The browser does not accept Documents, Desktop or Downloads themselves. It then asks whether the site may save files. Please allow it.",
   "上次沒有備份成功。": "The last backup did not work. ",
   "正在備份…": "Backing up…",
-  "請到「下載項目」（Downloads）確認有這個檔案。":
-    "Check that the file is in your Downloads folder. ",
   "有新的變動，稍後會自動備份。":
     "There are new changes. They are backed up soon.",
   "上次備份：{0} · {1} MB": "Last backup: {0} · {1} MB",
@@ -482,19 +512,21 @@ const englishText = {
     "Automatic backup is on. It starts when you import a paper.",
   "已開啟，稍後會存第一份備份。":
     "Automatic backup is on. The first backup is saved soon.",
-  "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。":
-    "While the site is open, it downloads new changes by itself, usually once or twice a day. When you have a newer backup file, you can delete the older ones.",
+  "網站開著時，有新的變動就會自動下載，通常一天一到兩份。有了新的備份檔，就可以刪掉舊的。瀏覽器不會告訴網站檔案有沒有存好，請偶爾到「下載項目」（Downloads）看一下。":
+    "While the website is open, new changes are downloaded automatically, usually once or twice a day. You can delete older backup files once you have a newer one. The browser does not tell the website whether a file arrived, so please look in Downloads now and then.",
   "沒看到檔案時，": "If you do not see the file, ",
   "太久沒打開的網站，Safari 可能會清掉裡面的資料。長時間不用之前，請先按「立即備份」。":
     "Safari may clear the data of sites that you have not opened for a while. Choose “Back up now” before a long break.",
-  "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每天一個檔案，保留最近 {1} 個。需要時按「還原備份」，選日期最新的檔案。":
-    "Saved in the folder “{0}” on your computer. While the site is open, changes are backed up by themselves. There is one file a day, and the last {1} are kept. When you need them, choose “Restore backup” and pick the newest file.",
+  "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「還原備份」，選日期最新的檔案。":
+    "Saved in the folder “{0}” on your computer. While the website is open, changes are backed up automatically. Every backup is a new file, and older ones are only cleared away once the new one can be read back. Backups of the last {1} days stay. When you need one, choose “Restore backup” and pick the file with the latest date.",
 
   // Backup files
   "還原已取消，原有的論文和筆記保持不變。":
     "The restore was canceled. Your papers and notes are unchanged.",
   "備份檔案格式不正確或版本不相容。原有資料沒有變更。":
     "This is not a backup file that the site can read. Nothing was changed.",
+  "這份備份的文字資料超過 {0} MB，瀏覽器無法處理。":
+    "The text in this backup is larger than {0} MB, which is too much for the browser.",
   "「{0}」的 PDF 檔案讀不到或不完整。":
     "The PDF file of “{0}” cannot be read or is incomplete.",
 
@@ -565,8 +597,8 @@ const englishText = {
   "發生問題，請再試一次。": "Something went wrong. Try again.",
   論文資料來自: "Paper data from",
   和: "and",
-  "。查詢時只會送出論文第一頁開頭的標題與作者、DOI，或你輸入的關鍵字。PDF 和筆記不會離開這台裝置。":
-    ". A search only sends the title and authors at the top of a paper’s first page, its DOI, or the keywords that you type. PDFs and notes never leave this device.",
+  "。查詢時只會送出 DOI、論文標題與作者，或你輸入的文字。分不出標題時會先問你。PDF 和筆記不會離開這台裝置。":
+    ". A search only sends a DOI, the title and author of a paper, or the words that you type. If the title is not clear, you are asked first. PDFs and notes never leave this device.",
   "找不到符合的論文。試試英文關鍵字，或貼上論文的 DOI。":
     "No papers were found. Try other keywords, or paste the DOI of the paper.",
   "資料庫沒有這篇論文的參考文獻。":
@@ -583,6 +615,8 @@ const englishText = {
   設定學校圖書館: "Set up school library",
   從你的論文開始: "Start from your papers",
   "整個資料夾 · {0} 篇論文": "Whole folder · {0:paper|papers}",
+  "資料夾 · 共 {0} 篇論文，先用最近閱讀的 {1} 篇":
+    "Folder · {0:paper|papers}, starting with the {1} you read last",
   "其他論文請在「我的論文」按「⋯」，再選「找相關論文」。":
     "For your other papers, choose “⋯” in “My library”, then “Find related papers”.",
   搜尋結果: "Search results",
@@ -598,14 +632,24 @@ const englishText = {
   "不是這篇嗎？": "Not this paper? ",
   選出正確的論文: "Choose the right paper",
   "以 {0} 篇論文為起點": "Starting from {0:paper|papers}",
+  "以 {0} 篇論文為起點，資料夾共有 {1} 篇":
+    "Starting from {0:paper|papers} of the {1} in this folder",
   "，有 {0} 篇認不出來": ", {0} not recognized",
-  "資料夾有 {0} 篇論文，這裡使用最近閱讀的 {1} 篇。":
-    "The folder has {0} papers. The {1} that you read last are used here.",
+  "資料夾有 {0} 篇論文，一次最多用 {1} 篇，從最近閱讀的開始。":
+    "This folder has {0:paper|papers}. Up to {1} are used at a time, starting with those you read last.",
+  用哪些論文當起點: "Papers to start from",
+  "第 {0} 到 {1} 篇": "Papers {0} to {1}",
+  "有一個論文資料庫暫時沒有回應，可能還有相似的論文沒有列出來。":
+    "One of the databases did not answer, so there may be similar papers that are not listed here.",
+  "這份清單很長，只在其中 {0} 篇裡排序。":
+    "This is a long list. Only {0} of its papers were compared to put them in order.",
   "請搜尋並選出正確的論文，網站會記住你的選擇。":
     "Search for the right paper and choose it. The site remembers your choice.",
   "沒辦法自動認出這篇論文。請用英文標題搜尋，再選出正確的那一篇。":
     "This paper could not be recognized. Search for its title, then choose the right one.",
   "論文標題或 DOI": "Paper title or DOI",
+  "按「搜尋」後，只有這一行文字會送到論文資料庫。":
+    "Search sends only the words in this box to the paper databases.",
   "找不到符合的論文，試試標題裡的其他字。":
     "No papers were found. Try other words from the title.",
   取消: "Cancel",
@@ -679,6 +723,8 @@ const englishText = {
     "Gemini 3.5 Flash-Lite is not available right now. The request was stopped.",
   "連線已失效，請重新連接 Gemini。":
     "The connection no longer works. Connect Gemini again.",
+  "Gemini 連線已中斷或換了金鑰，進行中的工作已停止。":
+    "Gemini was disconnected or got a new key, so the running work was stopped.",
   "Gemini 未接受這次請求。請確認專案可用免費方案，或縮短選取的內容。":
     "Gemini did not accept this request. Make sure that the project can use the free plan, or select less text.",
   "已達 Gemini 用量或速度限制。已暫停自動分析，不會切換付費方案。請查詢 Google AI Studio 的使用量，稍後再手動重試。":
@@ -730,10 +776,10 @@ const englishText = {
     "Only use a free project without a billing account. The site cannot see from the key which plan it belongs to, and a paid project may cost money. If Google asks you to upgrade, stop the setup.",
   "我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。":
     "My project is on the Free tier without billing, and I agree that the text a task needs is sent to Google.",
-  "在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請取消勾選。":
-    "Save the key in this browser, so that I do not have to paste it again. Turn this off on a shared computer.",
-  "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。":
-    "The browser sends the key straight to Google. A saved key stays until you choose “Disconnect”. Otherwise it only stays in this tab, for up to 8 hours. ",
+  "在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請不要勾選。":
+    "Save the key in this browser, so that I do not have to paste it again. Leave this off on a shared computer.",
+  "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。中斷連線後，其他分頁也會停止使用。":
+    "The browser sends the key straight to Google. A saved key stays until you choose “Disconnect”. Otherwise it only stays in this tab, for up to 8 hours. When you disconnect, your other tabs stop using it as well. ",
   "金鑰經由後端驗證。此分頁只保留加密的連線資訊，最長 8 小時。":
     "The key is checked by the server. This tab only keeps encrypted connection details, for up to 8 hours. ",
   "請勿提交機密或個人資料。":
@@ -756,6 +802,10 @@ const englishText = {
     "First confirm the free project and what is sent.",
   "驗證金鑰與模型權限…": "Checking the key and the model…",
   "已連接 Gemini 3.5 Flash-Lite。": "Connected to Gemini 3.5 Flash-Lite.",
+  "已連接。這個瀏覽器無法記住金鑰，所以只在這個分頁有效。":
+    "Connected. This browser cannot save the key, so it only works in this tab.",
+  "瀏覽器無法儲存這項設定，只在這個分頁有效。":
+    "Your browser cannot store this setting, so it only counts in this tab.",
 
   // Backup and settings
   無法取得使用量: "The space in use is unknown",
@@ -763,9 +813,13 @@ const englishText = {
   "· 已取得持久化儲存": "· protected storage",
   "· 一般瀏覽器儲存": "· regular browser storage",
   離線閱讀已就緒: "Ready for reading offline",
-  "離線快取尚未完成，請連網重新整理再試。":
-    "Not ready for reading offline yet. Go online and reload the page.",
+  "這個瀏覽器不支援離線使用，請保持連網。":
+    "This browser cannot keep the site for offline use. Stay online.",
+  "離線需要的檔案還沒存好。請連上網路，再按「再試一次」。":
+    "Some files for offline reading are still missing. Go online and choose “Try again”.",
   "準備離線資源中…": "Getting ready for reading offline…",
+  "準備離線資源中… 已存好 {0} / {1} 個檔案":
+    "Getting ready for reading offline… {0} of {1} files stored",
   "請等論文載入完成。": "Wait until your papers have loaded.",
   備份與移轉: "Backup and transfer",
   "將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。":
@@ -802,12 +856,23 @@ const englishText = {
   "{0}這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。":
     "{0} This backup could not be restored, so it was not downloaded. Reopen the browser and try again.",
   備份已建立: "The backup is ready",
+  "還有另外 {0} 篇": "and {0:more paper|more papers}",
+  "這些論文的 PDF 原本就打不開，備份裡也一樣。文字和筆記都已備份，請再匯入一次原檔：":
+    "The PDFs of these papers could not be opened before, and the backup is no different. Their text and notes are backed up. Please import the original files again:",
   "{0} 篇舊資料沒有 PDF 原檔，已完整保留可用的文字與筆記。":
     "{0:older paper has|older papers have} no PDF file. The text and notes are complete.",
   "無法建立備份。": "Could not make the backup.",
   檢查備份: "Checking the backup",
   "檢查 PDF 與備份內容": "Checking the PDFs and the rest of the backup",
   備份檢查完成: "The backup is fine",
+  "這些論文的 PDF 已經損壞或不完整，還原後可能打不開。文字和筆記仍會還原：":
+    "The PDFs of these papers are damaged or incomplete and may not open after the restore. Their text and notes are restored all the same:",
+  "有 {0} 項書籤、標記位置或 AI 出處和論文對不上，會修正或略過。你寫的筆記都會保留。":
+    "{0:bookmark, marked place or AI source does|bookmarks, marked places or AI sources do} not match the paper and will be corrected or left out. All of your notes stay.",
+  "這份備份來自較早的版本，沒有記錄 PDF 的校驗碼，只能大致檢查。還原後請打開幾篇論文確認。":
+    "This backup is from an earlier version without checksums for the PDFs, so they could only be checked roughly. Please open a few papers after the restore.",
+  "備份裡的 PDF 約 {0} MB，瀏覽器目前只剩約 {1} MB 可用，可能放不下。":
+    "The PDFs in this backup take about {0} MB, but the browser only has about {1} MB left, so they may not fit.",
   備份內有: "The backup has",
   "{0} 篇論文": "{0:paper|papers}",
   "、{0} 個資料夾。": " and {0:folder|folders}.",
@@ -822,6 +887,8 @@ const englishText = {
   "已還原 {0} 篇論文": "Restored {0:paper|papers}",
   "還原完成。重新整理後套用備份的閱讀設定。":
     "Restored. Reload the page to use the reading settings from the backup.",
+  "{0}，但清單沒有更新。請重新載入，不用再還原一次。":
+    "{0}, but the list was not updated. Please reload the page. There is no need to restore the backup again.",
   "還原失敗，原有的論文和筆記沒有變動。請確認可用空間。":
     "The restore did not work. Your papers and notes are unchanged. Check the free space.",
 
@@ -862,7 +929,9 @@ const englishText = {
   打開論文頁面: "Open the paper’s page",
   "無法載入學校清單。": "Could not load the list of schools.",
   已移除學校設定: "The school was removed",
-  使用你貼上的網址: "Uses the address that you pasted",
+  "使用你貼上的網址：{0}": "Uses the address that you pasted: {0}",
+  "網址裡可能只在這次登入有效的部分已經去掉，不會儲存。":
+    "Parts of the address that may only belong to this sign-in were left out and will not be saved.",
   "目前無法載入學校清單，請確認網路。":
     "The list of schools cannot be loaded right now. Check your connection.",
   "這是出版社本身的網址。如果你就是這樣看到全文的，請按下面的「直接到出版社網站」。":
@@ -887,9 +956,13 @@ const englishText = {
   "打開一篇 IEEE 論文試試": "Try it with an IEEE paper",
   更換學校: "Change school",
   移除: "Remove",
-  "打不開登入頁嗎？這間學校有 {0} 個連結，目前用第 {1} 個。":
-    "The sign-in page does not open? This school has {0} links, and you are using number {1}.",
+  "打不開登入頁嗎？這間學校有 {0} 個連結，目前用第 {1} 個。都打不開時，請按「更換學校」，貼上你從圖書館網站打開 IEEE 論文後的網址。":
+    "The sign-in page does not open? This school has {0} links, and you are using number {1}. If none of them opens, choose “Change school” and paste the address that you get when you open an IEEE paper from your library’s website.",
   改用另一個連結: "Use another link",
+  改用加密連結試試: "Try the encrypted link",
+  仍要打開: "Open it anyway",
+  "這個學校連結沒有加密（網址是 http 開頭）。同一個網路上的人可能看得到你要讀哪篇論文，也可能換成假的登入頁。輸入密碼前，請確認登入頁的網址是 https 開頭。":
+    "This link of the school is not encrypted (its address starts with http). People on the same network could see which paper you open, or show you a false sign-in page. Before you type a password, check that the address of the sign-in page starts with https.",
   "打不開登入頁嗎？請按「更換學校」，貼上你從圖書館網站打開 IEEE 論文後的網址。":
     "The sign-in page does not open? Choose “Change school” and paste the address that you get when you open an IEEE paper from your library’s website.",
   "看到論文後，請先在出版社網站下載 PDF，再回到這裡按「匯入 PDF」。":
@@ -1098,8 +1171,7 @@ const englishText = {
     "For example, which point it supports and where",
   尚未填寫: "Not filled in yet",
   還原自動內容: "Undo my change",
-  讀取論文: "Reading the papers",
-  整理表已就緒: "The table is ready",
+  "正在讀取第 {0} / {1} 篇論文": "Reading paper {0} of {1}",
   "無法讀取論文，請再試一次。": "Could not read the papers. Try again.",
   "點格子就能修改，會自動儲存。標示「AI」和「原文」的內容請先核對，再寫進報告。":
     "Choose a cell to edit it. Changes are saved by themselves. Check anything marked “AI” or “Original” before you use it in a report.",

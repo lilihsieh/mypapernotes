@@ -40,31 +40,20 @@ const Finder = (() => {
   const scholarSearch = (text) =>
     "https://scholar.google.com/scholar?" + new URLSearchParams({ q: text });
 
-  // What this browser remembers about papers, next to the library itself.
-  function recall(name, otherwise) {
+  // The papers that were opened from here last, to know their PDFs again.
+  function openedWorks() {
     try {
-      return JSON.parse(readPreference(name)) || otherwise;
+      return JSON.parse(readPreference("margin.opened")).filter((w) => w.title);
     } catch {
-      return otherwise;
+      return [];
     }
   }
-  const identities = () => recall("margin.works", {});
-  // Which published work an imported PDF is.
-  function remember(id, found) {
-    const { id: work, s2, doi, arxiv, title, authors } = found,
-      known = identities();
-    known[id] = {
-      id: work,
-      s2,
-      doi,
-      arxiv,
-      title,
-      authors: authors.slice(0, 1),
-    };
-    savePreference("margin.works", JSON.stringify(known));
-    // Without its references, this is only the short form from "expect".
-    if (found.refs) Study.keepWork(id, found);
-    arrived(found);
+  const setOpened = (works) =>
+    savePreference("margin.opened", JSON.stringify(works));
+  // Which published work an imported PDF is. That is stored with the paper.
+  async function remember(id, found, chosen) {
+    const study = await Study.keepWork(id, found, chosen);
+    await arrived(Catalog.workOf(study));
   }
   // A paper on the reading list is no longer missing once its PDF is here.
   async function arrived(w) {
@@ -101,44 +90,50 @@ const Finder = (() => {
         pages,
         cite: Related.citation(w),
       };
-    savePreference(
-      "margin.opened",
-      JSON.stringify([
-        work,
-        ...recall("margin.opened", [])
-          .filter((o) => o.title !== title)
-          .slice(0, 29),
-      ]),
-    );
+    setOpened([
+      work,
+      ...openedWorks()
+        .filter((o) => o.title !== title)
+        .slice(0, 29),
+    ]);
   }
   const expected = (parts) =>
-    [
-      ...Shelf.contents().wishes.map(({ work }) => work),
-      ...recall("margin.opened", []),
-    ].find((w) => Related.startsWith(parts, w));
+    [...Shelf.contents().wishes.map(({ work }) => work), ...openedWorks()].find(
+      (w) => Related.startsWith(parts, w),
+    );
+  // Removing a paper from the library removes it from here as well.
+  function forget(paper) {
+    const mine = new Set(namesOf(paper)),
+      opened = openedWorks(),
+      left = opened.filter((w) => !everyName(w).some((name) => mine.has(name)));
+    if (left.length < opened.length) setOpened(left);
+    views.delete("paper:" + paper.id);
+  }
 
+  const everyName = (w) =>
+    [...Related.names(w), Related.titleOf(w)].filter(Boolean);
+  // The names of a paper in the library. Before it is recognised, only its title
+  // and file name can tell.
+  function namesOf(p) {
+    const work = Catalog.workOf(p.study),
+      file = p.fileName.replace(/\.pdf$/i, "");
+    if (work) return Related.names(work);
+    return [
+      ...everyName({
+        title: p.title,
+        authors: p.author ? [p.author.split(/[,;]| and | & /)[0]] : [],
+      }),
+      ...Related.names({
+        title: file,
+        arxiv: Related.arxivIn("arxiv:" + file),
+      }),
+    ];
+  }
   // Which works are in the library already, under any name they are known by.
-  // Before a paper is recognised, only its title and file name can tell.
   function lookThrough() {
-    const known = identities();
     owned = new Map();
-    for (const p of Shelf.contents().papers) {
-      const file = p.fileName.replace(/\.pdf$/i, "");
-      for (const name of known[p.id]
-        ? Related.names(known[p.id])
-        : [
-            ...Related.names({
-              title: p.title,
-              authors: p.author ? [p.author.split(/[,;]| and | & /)[0]] : [],
-            }),
-            Related.titleOf(p),
-            ...Related.names({
-              title: file,
-              arxiv: Related.arxivIn("arxiv:" + file),
-            }),
-          ])
-        if (name) owned.set(name, p.id);
-    }
+    for (const p of Shelf.contents().papers)
+      for (const name of namesOf(p)) owned.set(name, p.id);
     wished = new Map();
     for (const { work, key } of Shelf.contents().wishes)
       for (const name of Related.names(work))
@@ -149,7 +144,7 @@ const Finder = (() => {
       .map((name) => wished.get(name))
       .find(Boolean) || "";
   const ownId = (w) =>
-    [...Related.names(w), Related.titleOf(w)]
+    everyName(w)
       .map((name) => owned.get(name))
       .find(Boolean) || 0;
 
@@ -172,6 +167,7 @@ const Finder = (() => {
       map: false,
       chosen: "",
       lists: {},
+      part: 0,
       picking: null,
       open: new Set(),
       note: "",
@@ -183,9 +179,9 @@ const Finder = (() => {
     if (work) met.set(key, work);
     if (d.open) d.close();
     if (view?.key === key) return;
-    // A folder starts again when it holds other papers than last time.
+    // A folder starts again when other papers would be used than last time.
     const before = views.get(key);
-    if (before?.kind === "folder" && before.members !== inFolder(before.ref))
+    if (before?.kind === "folder" && before.members !== membersKey(before))
       views.delete(key);
     const { depth = 0, layer = 0 } = history.state || {};
     history.pushState(
@@ -285,26 +281,26 @@ const Finder = (() => {
 
   // A paper is recognised once. After that, its number is enough.
   async function recognise(id) {
-    const known = identities()[id],
-      key = known && Related.keyOf(known),
-      again = key && (await Related.one(key));
-    if (again) return again;
-    const paper = doc?.id === id ? doc : await stored(id);
-    const work =
-      paper && (await Related.identify(paper, () => titlesIn(paper.file)));
-    if (work) remember(id, work);
+    const study = await Catalog.details(db, id),
+      known = Catalog.workOf(study),
+      key = known && Related.keyOf(known);
+    let work = key && (await Related.one(key));
+    if (work && study.work) return work;
+    if (!work) {
+      const paper = doc?.id === id ? doc : await stored(id);
+      work = paper && (await Related.identify(paper, () => titlesIn(paper)));
+    }
+    // Without space for it, the paper is recognised again next time.
+    if (work) await remember(id, work).catch(() => {});
     return work || null;
   }
-  async function titlesIn(file) {
-    const reader = file && (await parse(file).catch(() => null));
-    if (!reader) return [];
-    try {
-      const page = await reader.getPage(1);
-      return Related.headlines((await page.getTextContent()).items);
-    } finally {
-      reader.destroy().catch(() => {});
-    }
-  }
+  const titlesIn = async (paper) =>
+    paper?.file
+      ? PaperFile.use(paper, async (reader) => {
+          const page = await reader.getPage(1);
+          return Related.headlines((await page.getTextContent()).items);
+        })
+      : [];
   const stored = (id) =>
     new Promise((resolve, reject) => {
       const r = store().get(id);
@@ -318,8 +314,13 @@ const Finder = (() => {
       .filter((p) => ids.includes(p.id))
       .sort((a, b) => (b.lastOpened || b.id) - (a.lastOpened || a.id));
   }
-  const inFolder = (folder) =>
-    membersOf(folder)
+  // A large folder is used in parts, beginning with what was read last. The
+  // order inside a part makes no difference to what is found.
+  const atOnce = 20;
+  const partOf = (v) =>
+    membersOf(v.ref).slice(v.part * atOnce, (v.part + 1) * atOnce);
+  const membersKey = (v) =>
+    partOf(v)
       .map((p) => p.id)
       .sort()
       .join();
@@ -334,8 +335,8 @@ const Finder = (() => {
     step(T("辨識論文"), 0.08);
     try {
       if (v.kind === "folder") {
-        v.members = inFolder(v.ref);
-        const members = membersOf(v.ref).slice(0, 20),
+        v.members = membersKey(v);
+        const members = partOf(v),
           found = new Array(members.length).fill(null);
         let next = 0,
           done = 0,
@@ -383,7 +384,7 @@ const Finder = (() => {
   async function suggest(v) {
     const paper = doc?.id === v.ref ? doc : await stored(v.ref),
       { titled, guess } = paper ? Related.clues(paper) : { guess: "" },
-      [title] = titled ? [] : await titlesIn(paper?.file).catch(() => []);
+      [title] = titled ? [] : await titlesIn(paper).catch(() => []);
     v.picking = { text: title || guess, list: null };
   }
 
@@ -427,6 +428,8 @@ const Finder = (() => {
       list.works = Related.distinct([...list.works, ...got.works]);
       list.total = got.total;
       list.more = got.more;
+      list.gap = got.gap;
+      list.within = got.within;
       list.ready = true;
     } catch (error) {
       list.error = error;
@@ -658,7 +661,7 @@ const Finder = (() => {
     T("和") +
     ' <a href="https://www.crossref.org/" target="_blank" rel="noopener noreferrer">Crossref</a>' +
     T(
-      "。查詢時只會送出論文第一頁開頭的標題與作者、DOI，或你輸入的關鍵字。PDF 和筆記不會離開這台裝置。",
+      "。查詢時只會送出 DOI、論文標題與作者，或你輸入的文字。分不出標題時會先問你。PDF 和筆記不會離開這台裝置。",
     ) +
     "</footer>";
 
@@ -681,6 +684,18 @@ const Finder = (() => {
       );
     const works = sorted(v, list.works);
     return (
+      (list.gap
+        ? '<div class="find-note"><p>' +
+          T("有一個論文資料庫暫時沒有回應，可能還有相似的論文沒有列出來。") +
+          "</p>" +
+          act("again", "", T("再試一次")) +
+          "</div>"
+        : "") +
+      (list.within
+        ? '<p class="find-hint">' +
+          T("這份清單很長，只在其中 {0} 篇裡排序。", count(list.within)) +
+          "</p>"
+        : "") +
       (v.map && v.kind !== "q"
         ? mapHTML()
         : '<ul class="find-list">' +
@@ -741,7 +756,13 @@ const Finder = (() => {
                 "<span><strong>" +
                 E(f.name) +
                 "</strong><small>" +
-                T("整個資料夾 · {0} 篇論文", f.paperIds.length) +
+                (f.paperIds.length > atOnce
+                  ? T(
+                      "資料夾 · 共 {0} 篇論文，先用最近閱讀的 {1} 篇",
+                      f.paperIds.length,
+                      atOnce,
+                    )
+                  : T("整個資料夾 · {0} 篇論文", f.paperIds.length)) +
                 "</small></span>" +
                 I("chevron-right") +
                 "</button></li>",
@@ -853,19 +874,45 @@ const Finder = (() => {
   }
   function startingPapers(v) {
     const all = membersOf(v.ref).length,
-      used = Math.min(all, 20);
+      parts = Array.from({ length: Math.ceil(all / atOnce) }, (_, n) => [
+        n * atOnce + 1,
+        Math.min(all, (n + 1) * atOnce),
+      ]);
     return (
       '<details class="find-seeds"' +
       (v.seeds.length ? "" : " open") +
       "><summary>" +
-      T("以 {0} 篇論文為起點", v.seeds.length) +
+      (parts.length > 1
+        ? T("以 {0} 篇論文為起點，資料夾共有 {1} 篇", v.seeds.length, all)
+        : T("以 {0} 篇論文為起點", v.seeds.length)) +
       (v.missing.length ? T("，有 {0} 篇認不出來", v.missing.length) : "") +
       I("chevron-down") +
       "</summary>" +
-      (all > used
+      (parts.length > 1
         ? "<p>" +
-          T("資料夾有 {0} 篇論文，這裡使用最近閱讀的 {1} 篇。", all, used) +
-          "</p>"
+          T(
+            "資料夾有 {0} 篇論文，一次最多用 {1} 篇，從最近閱讀的開始。",
+            all,
+            atOnce,
+          ) +
+          ' <label class="shelf-sort"><select data-part aria-label="' +
+          T("用哪些論文當起點") +
+          '">' +
+          parts
+            .map(
+              ([from, to], n) =>
+                '<option value="' +
+                n +
+                '"' +
+                (n === v.part ? " selected" : "") +
+                ">" +
+                T("第 {0} 到 {1} 篇", from, to) +
+                "</option>",
+            )
+            .join("") +
+          "</select><i>" +
+          I("chevron-down") +
+          "</i></label></p>"
         : "") +
       "<ul>" +
       v.seeds.map((w) => "<li>" + E(w.title) + "</li>").join("") +
@@ -900,7 +947,9 @@ const Finder = (() => {
       '"><button class="green" type="submit">' +
       I("search") +
       T("搜尋") +
-      "</button></form>" +
+      '</button></form><p class="find-hint">' +
+      T("按「搜尋」後，只有這一行文字會送到論文資料庫。") +
+      "</p>" +
       (!list
         ? ""
         : list.busy
@@ -1180,6 +1229,11 @@ const Finder = (() => {
       else open("q:" + text);
     });
     root.addEventListener("change", (e) => {
+      if (e.target.matches("[data-part]")) {
+        Object.assign(view, create(view.key), { part: Number(e.target.value) });
+        redraw(view);
+        return loadSeeds(view);
+      }
       if (!e.target.matches("[data-order]")) return;
       view.sort[view.tab] = e.target.value;
       if (view.lists[listName(view)]) redraw(view);
@@ -1213,6 +1267,9 @@ const Finder = (() => {
       case "retry":
         if (v.picking) return guess(v, v.picking.text);
         return v.seeds || v.kind === "q" ? loadList(v) : loadSeeds(v);
+      case "again":
+        delete v.lists[listName(v)];
+        return loadList(v);
       case "next":
         return loadMore(v, document.activeElement === b);
       case "tab":
@@ -1254,13 +1311,26 @@ const Finder = (() => {
         v.picking = null;
         return redraw(v);
       case "pick":
-        remember(v.ref, w);
-        for (const [key, other] of views)
-          if (other.kind === "folder") views.delete(key);
-        Object.assign(v, create(v.key));
-        redraw(v);
-        return loadSeeds(v);
+        return pick(v, w);
     }
+  }
+  async function pick(v, w) {
+    const before = { ...v };
+    // The click is answered at once, and nothing else can be chosen until this
+    // choice is stored.
+    Object.assign(v, create(v.key), { busy: true });
+    redraw(v);
+    try {
+      await remember(v.ref, w, true);
+    } catch (error) {
+      Object.assign(v, before);
+      redraw(v);
+      return toast(error.message);
+    }
+    v.busy = false;
+    for (const [key, other] of views)
+      if (other.kind === "folder") views.delete(key);
+    return loadSeeds(v);
   }
   // Puts a paper that has no PDF here on the reading list, or takes it off.
   async function later(el, w) {
@@ -1288,7 +1358,7 @@ const Finder = (() => {
     }
   }
   function openAtSchool(w) {
-    if (!School.current()) return School.dialog(w);
+    if (!School.ready()) return School.dialog(w);
     expect(w);
     if (view) view.note = Related.keyOf(w);
     School.open(w);
@@ -1355,7 +1425,8 @@ const Finder = (() => {
     hide,
     popped,
     expected,
-    remember,
+    arrived,
+    forget,
     recognise,
     openAtSchool,
     changed: () => view && redraw(view),

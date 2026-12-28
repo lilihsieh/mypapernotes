@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
 
-const js = (file, name) =>
+const js = (file, name, scope = {}) =>
   Function(
+    ...Object.keys(scope),
     readFileSync("public/" + file + ".js", "utf8") + "\nreturn " + name,
-  )();
+  )(...Object.values(scope));
 const A = js("annotations", "Annotations");
 const P = js("outline", "PaperOutline");
-const Evidence = js("evidence", "Evidence");
+const Evidence = js("evidence", "Evidence", { Annotations: A });
 
 const word = "doomscrolling";
 function fixture() {
@@ -58,7 +59,10 @@ test("Fourth occurrence survives storage, recolouring and removal without moving
   A.erase(d, [fourth]);
   assert.equal(d.marks.length, 1);
   assert.ok(A.same(d.marks[0].ranges, [first]));
-  assert.match(Evidence.selection(d, 0, word, fourth)[0].t, /Fourth condition/);
+  assert.match(
+    Evidence.selection(d, { i: 0, t: word, ranges: [fourth] }).refs[0].t,
+    /Fourth condition/,
+  );
 });
 test("Highlighting notes is reversible and independent of the note text", () => {
   const d = fixture();
