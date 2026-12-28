@@ -228,7 +228,7 @@ test("Mac reader supports Gemini sessions and translation with a simulated provi
   assert.equal(elsewhere.status, 403);
   const hello = await handle(post(login), async (_url, opts) => {
     assert.equal(opts.headers["x-goog-api-key"], key);
-    return Response.json({ name: "models/gemini-3.1-flash-lite" });
+    return Response.json({ name: "models/gemini-3.5-flash-lite" });
   });
   const auth = await hello.json();
   assert.equal(hello.status, 200);

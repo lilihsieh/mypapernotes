@@ -28,7 +28,7 @@ const Gemini = (() => {
     LOCATION: "Google 回報此連線所在區域不支援 Gemini API。",
     DENIED:
       "Google 拒絕存取。請在 AI Studio 的 Projects 檢查專案狀態與使用權限。",
-    MODEL: "目前無法使用 Gemini 3.1 Flash-Lite，已停止請求。",
+    MODEL: "目前無法使用 Gemini 3.5 Flash-Lite，已停止請求。",
     EXPIRED: "連線已失效，請重新連接 Gemini。",
     BAD_REQUEST:
       "Gemini 未接受這次請求。請確認專案可用免費方案，或縮短選取的內容。",
@@ -419,7 +419,7 @@ function settingsAI(pending = null) {
   const intro =
     '<div class="ai-intro"><div class="row spread"><b>' +
     I("sparkles") +
-    " Gemini 3.1 Flash-Lite</b><span class=tag>" +
+    " Gemini 3.5 Flash-Lite</b><span class=tag>" +
     (aiEnabled ? "已連接" : "Free tier") +
     "</span></div>網站會將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。</div>";
   const form = aiEnabled
@@ -568,7 +568,7 @@ async function activateAI() {
   if (doc && !Shelf.isHome() && !mode && !raw) draw();
   aiPending = null;
   if ($("#setupActions")) d.close();
-  toast("已連接 Gemini 3.1 Flash-Lite。");
+  toast("已連接 Gemini 3.5 Flash-Lite。");
   if (typeof pending === "function") pending();
   else if (!Shelf.isHome()) autoPaper();
 }

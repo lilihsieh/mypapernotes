@@ -770,6 +770,7 @@ function outline() {
       "bookmarks()",
     ) +
     (db ? B("folder-plus", "管理資料夾", "Shelf.manageCurrent()") : "") +
+    B("network", "找相關論文", "Finder.open('paper:' + doc.id)") +
     B("quote", "Cite paper", "cite()") +
     B("settings-2", "Research focus", "profileSettings('topic')");
   nav.scrollTop = scroll;
@@ -2045,7 +2046,8 @@ upload.onchange = () => {
   if (files.length) importPapers(files, Shelf.activeFolder());
 };
 
-async function importPapers(files, folderId = 0) {
+// "source" is what the databases know about a paper that was found through them.
+async function importPapers(files, folderId = 0, source = null) {
   if (!db) return toast("請先允許網站儲存資料，再匯入 PDF。");
   files = files.filter(
     (file) => file.type === "application/pdf" || /\.pdf$/i.test(file.name),
@@ -2084,9 +2086,12 @@ async function importPapers(files, folderId = 0) {
           );
         });
       if (cancelled()) break;
-      const title =
-          String(m.Title || "").trim() || file.name.replace(/\.pdf$/i, ""),
-        author = m.Author || "";
+      const known = source || Finder.expected(parts),
+        title =
+          known?.title ||
+          String(m.Title || "").trim() ||
+          file.name.replace(/\.pdf$/i, ""),
+        author = known ? Related.byline(known, 20) : m.Author || "";
       const paper = {
         id: Date.now(),
         file: await Catalog.copyFile(file),
@@ -2096,13 +2101,14 @@ async function importPapers(files, folderId = 0) {
         sections,
         layouts,
         sectionVersion: PaperOutline.version,
-        cite:
-          (author || "[Authors]") +
-          " (" +
-          (m.CreationDate?.slice(2, 6) || "n.d.") +
-          "). " +
-          title +
-          ". [Journal, volume, pages, DOI]",
+        cite: known
+          ? known.cite || Related.citation(known)
+          : (author || "[Authors]") +
+            " (" +
+            (m.CreationDate?.slice(2, 6) || "n.d.") +
+            "). " +
+            title +
+            ". [Journal, volume, pages, DOI]",
         notes: [],
         marks: [],
         saved: [],
@@ -2115,6 +2121,7 @@ async function importPapers(files, folderId = 0) {
         folder: folderId,
       });
       imported++;
+      if (known) Finder.remember(paper.id, known);
       if (result.unfiled) unfiled = true;
       if (cancelled()) break;
       if (count === 1) {
@@ -2145,9 +2152,10 @@ async function importPapers(files, folderId = 0) {
       if (p) p.destroy().catch(() => {});
     }
   }
-  if (imported && Shelf.isHome()) {
+  if (imported && (Shelf.isHome() || Finder.isOpen())) {
     Shelf.imported(folderId);
     await Shelf.refresh();
+    Finder.changed();
   }
   if (cancelled()) return work.stop();
   if (imported)

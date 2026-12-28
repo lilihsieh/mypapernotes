@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
   <meta charset="utf-8" /><meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'"
+    content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: https://generativelanguage.googleapis.com https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org; object-src 'none'; base-uri 'none'; form-action 'none'"
   /><meta
     name="viewport"
     content="width=device-width, initial-scale=1"
@@ -13,8 +13,9 @@
     rel="apple-touch-icon"
     href="icon-192.png"
   /><title>My Paper Notes — Research Reader</title
-  ><link rel="stylesheet" href="style.css?v=16" />
-  <link rel="stylesheet" href="shelf.css?v=16" />
+  ><link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="shelf.css?v=17" />
+  <link rel="stylesheet" href="finder.css?v=17" />
   <body class="at-library">
     <header>
       <button
@@ -106,6 +107,14 @@
           >
             新增資料夾
           </button>
+          <button
+            id="findPapers"
+            class="shelf-outline"
+            data-i="search"
+            title="搜尋論文，或從你的論文找相關研究"
+          >
+            找論文
+          </button>
           <button id="importPaper" class="green" data-i="upload" disabled>
             匯入 PDF
           </button>
@@ -124,6 +133,15 @@
             data-i="plus"
           >
             加入現有論文
+          </button>
+          <button
+            hidden
+            type="button"
+            id="folderFind"
+            data-i="network"
+            title="從這個資料夾的論文找相關研究"
+          >
+            找相關論文
           </button>
           <button
             id="comparePapers"
@@ -223,6 +241,13 @@
         <div id="side"></div>
       </aside>
     </main>
+    <div
+      id="finder"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="finderTitle"
+      hidden
+    ></div>
     <input hidden type="file" accept="application/pdf,.pdf" id="upload" />
     <input
       hidden
@@ -235,22 +260,26 @@
     <div id="paperTasks" aria-live="polite"></div>
     <div id="toast" hidden></div>
     <script src="icons.js"></script>
-    <script src="shelf-icons.js?v=16"></script>
-    <script src="catalog.js?v=16"></script>
-    <script src="backup.js?v=16"></script>
-    <script src="shelf.js?v=16"></script>
-    <script src="evidence.js?v=16"></script>
-    <script src="gemini.js?v=16"></script>
-    <script src="translation.js?v=16"></script>
-    <script src="assistant.js?v=16"></script>
-    <script src="outline.js?v=16"></script>
-    <script src="annotations.js?v=16"></script>
-    <script src="notes.js?v=16"></script>
-    <script src="flow.js?v=16"></script>
-    <script src="speech.js?v=16"></script>
-    <script src="app.js?v=16"></script>
-    <script src="reader-resize.js?v=16"></script>
-    <script src="auto-backup.js?v=16"></script>
-    <script src="library-tools.js?v=16"></script>
+    <script src="shelf-icons.js?v=17"></script>
+    <script src="catalog.js?v=17"></script>
+    <script src="backup.js?v=17"></script>
+    <script src="shelf.js?v=17"></script>
+    <script src="evidence.js?v=17"></script>
+    <script src="gemini.js?v=17"></script>
+    <script src="translation.js?v=17"></script>
+    <script src="assistant.js?v=17"></script>
+    <script src="outline.js?v=17"></script>
+    <script src="annotations.js?v=17"></script>
+    <script src="notes.js?v=17"></script>
+    <script src="flow.js?v=17"></script>
+    <script src="speech.js?v=17"></script>
+    <script src="app.js?v=17"></script>
+    <script src="reader-resize.js?v=17"></script>
+    <script src="auto-backup.js?v=17"></script>
+    <script src="library-tools.js?v=17"></script>
+    <script src="related.js?v=17"></script>
+    <script src="school.js?v=17"></script>
+    <script src="paper-map.js?v=17"></script>
+    <script src="finder.js?v=17"></script>
   </body>
 </html>

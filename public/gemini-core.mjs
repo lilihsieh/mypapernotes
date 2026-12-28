@@ -2,7 +2,7 @@
 // fixed set of actions. It runs in the reader's own tab on the website, and behind
 // /api/gemini in the Mac reader. No paper, raw key, prompt, response or upstream
 // error body is written to a log or database.
-const model = "gemini-3.1-flash-lite";
+const model = "gemini-3.5-flash-lite";
 const endpoint =
   "https://generativelanguage.googleapis.com/v1beta/models/" + model;
 export const ttl = 8 * 60 * 60 * 1000;

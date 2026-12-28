@@ -1,0 +1,13 @@
+libraries.json lists the sign-in links of school libraries.
+
+It combines two public lists. Entries were merged, links that no longer exist
+or no longer work were removed, some links were updated, and Chinese names were
+added for schools in Taiwan.
+
+- LibProxy Database by Tom Wambold, https://libproxy-db.org/
+- OpenURL Resolvers, Zotero Documentation,
+  https://www.zotero.org/openurl_resolvers
+
+Both are licensed under Creative Commons Attribution-ShareAlike 4.0
+International, and so is libraries.json:
+https://creativecommons.org/licenses/by-sa/4.0/

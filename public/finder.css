@@ -1,0 +1,729 @@
+/* Finding papers: a page of its own above the library or the open paper. */
+#finder {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  color: var(--g);
+}
+#finder [hidden],
+#finder[hidden] {
+  display: none;
+}
+body.finding {
+  overflow: hidden;
+}
+#finder i {
+  display: inline-flex;
+  flex: none;
+  font-style: normal;
+}
+#finder span:empty {
+  display: none;
+}
+#finder :is(button, a, select, .map-area):focus-visible {
+  outline: 3px solid var(--g);
+  outline-offset: 2px;
+}
+.find-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 66px;
+  padding: 0 clamp(12px, 2vw, 25px);
+  border-bottom: 1px solid var(--line);
+}
+.find-bar button {
+  min-height: 40px;
+  padding: 9px 11px;
+}
+.find-bar .find-back {
+  padding-left: 6px;
+}
+.find-bar .shelf-search {
+  width: min(46vw, 560px);
+}
+.find-bar .shelf-search svg {
+  width: 19px;
+  height: 19px;
+}
+.find-bar .find-close svg {
+  width: 21px;
+  height: 21px;
+}
+.find-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.find-page {
+  width: min(960px, 100% - 2 * clamp(18px, 4vw, 60px));
+  margin: 0 auto;
+  padding: clamp(24px, 4.5vh, 44px) 0 28px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.find-page p {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+.find-page h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 3vw, 2.15rem);
+  line-height: 1.22;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  outline: 0;
+}
+.find-page h2 {
+  font:
+    600 17px/1.4 Inter,
+    sans-serif;
+  letter-spacing: 0;
+  margin: 32px 0 8px;
+}
+.find-page .find-kind {
+  color: var(--muted);
+  margin-bottom: 7px;
+}
+.find-page .find-lead {
+  margin-top: 10px;
+  color: var(--muted);
+}
+
+/* Starting points */
+.find-tip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.find-tip p {
+  flex: 1;
+}
+.find-tip button {
+  min-height: 40px;
+  padding: 8px 14px;
+  font-weight: 600;
+}
+.find-own {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.find-own li {
+  border-bottom: 1px solid var(--line);
+}
+.find-own button {
+  width: 100%;
+  gap: 14px;
+  padding: 13px 8px;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+.find-own span {
+  flex: 1;
+  min-width: 0;
+}
+.find-own strong,
+.find-own small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.find-own strong {
+  font:
+    600 1.08rem/1.4 Serif4,
+    Georgia,
+    serif;
+}
+
+/* The start, and what belongs to it */
+.find-seed,
+.find-seeds,
+.find-pick {
+  margin-top: 10px;
+}
+.find-wrong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+}
+.find-wrong button,
+.find-seeds li button {
+  padding: 4px 6px;
+  color: var(--g);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.find-seeds {
+  padding: 10px 14px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.find-seeds > p {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.find-seeds ul {
+  margin: 8px 0 2px;
+  padding-left: 20px;
+}
+.find-seeds .lost {
+  color: var(--muted);
+}
+.find-guess {
+  display: flex;
+  gap: 8px;
+  margin: 14px 0;
+}
+.find-guess input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+}
+
+/* Which list, in which order, as a list or a map */
+.find-tabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 20px;
+  flex-wrap: wrap;
+  margin-top: 26px;
+  border-bottom: 1px solid var(--line);
+}
+.find-tabs > div {
+  display: flex;
+  align-items: center;
+}
+.find-tabs > div:first-child {
+  gap: 24px;
+}
+.find-tabs [data-tab] {
+  position: relative;
+  min-height: 50px;
+  padding: 12px 0;
+  border-radius: 0;
+  font-size: 1rem;
+  color: var(--muted);
+}
+.find-tabs [data-tab]:hover {
+  background: none;
+  color: var(--g);
+}
+.find-tabs [data-tab] span {
+  padding: 1px 7px;
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 600;
+}
+.find-tabs [data-tab][aria-pressed="true"] {
+  font-weight: 600;
+  color: var(--g);
+}
+.find-tabs [data-tab][aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--g);
+}
+.find-tools {
+  gap: 10px;
+}
+.find-switch {
+  display: flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--soft);
+}
+.find-switch button {
+  padding: 6px 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.find-switch button[aria-pressed="true"] {
+  background: var(--paper);
+  box-shadow: 0 1px 3px #33333318;
+  color: var(--g);
+  font-weight: 600;
+}
+.find-page .find-hint {
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+/* One paper */
+.find-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.find-row {
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.find-title {
+  display: block;
+  padding: 0;
+  border-radius: 2px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font:
+    600 1.19rem/1.34 Serif4,
+    Georgia,
+    serif;
+  letter-spacing: -0.012em;
+}
+.find-title:hover {
+  background: none;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.find-page .find-by {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.find-page .find-why {
+  margin-top: 5px;
+  font-size: 14px;
+}
+.find-page .find-marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.find-marks span {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--hover);
+  font-size: 13px;
+  font-weight: 600;
+}
+.find-marks .warn {
+  background: #fff1ef;
+  color: #a83832;
+}
+.find-actions,
+.find-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.find-actions:empty {
+  display: none;
+}
+#finder :is(.find-actions, .find-links, .find-else, .find-note) :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--g);
+  font-size: 14px;
+  text-decoration: none;
+}
+#finder
+  :is(.find-actions, .find-links, .find-else, .find-note)
+  :is(button, a):hover {
+  background: var(--hover);
+}
+#finder .find-actions .strong {
+  border-color: var(--g);
+  font-weight: 600;
+}
+.find-links svg.lucide,
+.find-actions svg.lucide {
+  width: 16px;
+  height: 16px;
+}
+.find-more {
+  margin-top: 14px;
+  padding-left: 14px;
+  border-left: 3px solid var(--line-strong);
+}
+.find-more > p {
+  max-width: 72ch;
+  font-family: Serif4, Georgia, serif;
+  font-size: 1.03rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.find-more > p.muted {
+  font-family: inherit;
+  font-size: 14px;
+}
+.find-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.find-note p {
+  flex: 1;
+}
+.find-next {
+  display: flex;
+  justify-content: center;
+  padding: 22px 0 6px;
+}
+.find-next button,
+.find-pick > button {
+  min-height: 42px;
+  padding: 9px 20px;
+  font-weight: 600;
+}
+.find-pick > button {
+  margin-top: 16px;
+}
+.find-wait {
+  max-width: 460px;
+  margin: 34px auto;
+}
+.find-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--muted);
+}
+.find-empty svg.lucide {
+  width: 27px;
+  height: 27px;
+}
+.find-empty .strong {
+  padding: 9px 18px;
+  border: 1px solid var(--line-strong);
+  color: var(--g);
+  font-weight: 600;
+}
+.find-else {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 26px;
+}
+.find-else p {
+  margin-right: 4px;
+}
+.find-page .find-foot {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.find-foot a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* The map. Shape and strength tell the papers apart, not colour. */
+.find-map {
+  --other: color-mix(in srgb, var(--g) 52%, var(--paper));
+  margin-top: 12px;
+}
+.map-area {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.map-area.aiming {
+  cursor: pointer;
+}
+.map-area svg {
+  display: block;
+  width: 100%;
+}
+.map-area text {
+  font:
+    12px Inter,
+    sans-serif;
+  fill: var(--muted);
+  paint-order: stroke;
+  stroke: var(--paper);
+  stroke-width: 3px;
+}
+.map-grid line {
+  stroke: var(--line);
+  stroke-dasharray: 2 4;
+}
+.map-links line {
+  stroke: var(--g);
+  stroke-opacity: 0.1;
+}
+.map-links .first {
+  stroke-opacity: 0.24;
+}
+.map-links :is(.over, .chosen) {
+  stroke-opacity: 0.8;
+  stroke-width: 1.5;
+}
+.map-dots circle {
+  fill: var(--other);
+  stroke: var(--paper);
+  stroke-width: 2;
+}
+.map-dots .mine {
+  fill: var(--paper);
+  stroke: var(--g);
+  stroke-width: 3;
+}
+.map-dots .start {
+  fill: var(--g);
+}
+.map-dots :is(.over, .chosen):not(.mine) {
+  fill: var(--g);
+}
+.map-dots .chosen {
+  stroke: var(--g);
+  stroke-width: 7;
+  stroke-opacity: 0.35;
+  paint-order: stroke;
+}
+.map-names :is(.over, .chosen) {
+  fill: var(--g);
+  font-weight: 600;
+}
+.map-tip {
+  position: absolute;
+  z-index: 1;
+  max-width: min(320px, 90%);
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--g);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.map-tip strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.map-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.map-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#finder .map-key i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--other);
+}
+#finder .map-key .start {
+  width: 15px;
+  height: 15px;
+  background: var(--g);
+}
+#finder .map-key .mine {
+  background: var(--paper);
+  border: 2.5px solid var(--g);
+}
+.map-pick {
+  padding-top: 16px;
+}
+.map-pick .find-row {
+  padding: 0;
+  border: 0;
+}
+@media (min-width: 1040px) {
+  /* Wider than the text, with the chosen paper beside the map. */
+  .find-map {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 26px;
+    width: min(1240px, 100vw - 2 * clamp(18px, 4vw, 60px));
+    margin-left: 50%;
+    transform: translateX(-50%);
+  }
+  .map-pick {
+    padding-top: 6px;
+  }
+}
+
+/* Choosing the school, inside the shared dialog */
+dialog.school-dialog {
+  width: min(500px, 94vw);
+}
+.school p {
+  margin: 14px 0;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.school small {
+  display: block;
+  line-height: 1.6;
+}
+.school .shelf-field input {
+  margin: 7px 0 6px;
+  font-size: 16px;
+}
+.school-results {
+  max-height: min(34dvh, 300px);
+  overflow-y: auto;
+}
+.school .school-offer {
+  width: 100%;
+  gap: 12px;
+  padding: 9px 10px;
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+}
+.school-offer strong {
+  display: block;
+  font-size: 15px;
+}
+.school-offer small {
+  overflow-wrap: anywhere;
+}
+.school-other {
+  margin: 18px 0;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.school-other button,
+.school-actions button {
+  min-height: 41px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.school-now {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 18px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--soft);
+  overflow-wrap: anywhere;
+}
+.school-now svg {
+  margin-top: 3px;
+}
+.school-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+dialog .find-link.green {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  text-decoration: none;
+}
+
+@media (max-width: 860px) {
+  .find-bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 9px 11px;
+    gap: 4px;
+  }
+  .find-bar .find-back {
+    margin-right: auto;
+  }
+  .find-bar .shelf-search {
+    order: 1;
+    width: 100%;
+    flex: 1 0 100%;
+  }
+  .find-bar .shelf-search input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 600px) {
+  .find-tip,
+  .find-note {
+    flex-wrap: wrap;
+  }
+  .find-tip p {
+    flex-basis: 70%;
+  }
+  .find-note p {
+    flex-basis: 100%;
+  }
+  .find-tabs > div:first-child {
+    width: 100%;
+    gap: 6px 18px;
+  }
+  .find-tabs [data-tab] {
+    min-height: 44px;
+    font-size: 15px;
+    gap: 6px;
+  }
+  .find-tools {
+    width: 100%;
+    justify-content: space-between;
+    padding-bottom: 8px;
+  }
+}
+@media (max-width: 430px) {
+  .find-bar .find-upload span,
+  .find-bar .find-back span {
+    display: none;
+  }
+  .find-tabs [data-tab] span {
+    padding: 1px 5px;
+  }
+}
+@media (forced-colors: active) {
+  .map-dots circle {
+    fill: GrayText;
+    stroke: Canvas;
+  }
+  .map-dots .start {
+    fill: CanvasText;
+  }
+  .map-dots .mine {
+    fill: Canvas;
+    stroke: CanvasText;
+  }
+}

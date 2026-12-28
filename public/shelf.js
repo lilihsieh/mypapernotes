@@ -96,13 +96,16 @@ const Shelf = (() => {
   }
   function enterReader(id) {
     closeMenu();
+    const found = Finder.hide(),
+      { paperView, depth = 0 } = history.state || {};
     if (isHome()) {
       homeY = window.scrollY;
       lastButton = document.activeElement;
-      if (!history.state?.paperView)
-        history.pushState({ paperView: true, id }, "");
     }
-    history.replaceState({ paperView: true, id }, "");
+    // Going back leads to the page that the paper was opened from.
+    if (found || (isHome() && !paperView))
+      history.pushState({ paperView: true, id, depth: depth + 1 }, "");
+    else history.replaceState({ paperView: true, id, depth }, "");
     document.body.classList.remove("at-library");
     upload.multiple = false;
     window.scrollTo(0, 0);
@@ -132,11 +135,20 @@ const Shelf = (() => {
       problem(e);
     }
   }
+  // Browsers forget the first steps of a long visit, and then do nothing.
+  function goBack(steps, otherwise) {
+    const wait = setTimeout(otherwise, 500);
+    window.addEventListener("popstate", () => clearTimeout(wait), {
+      once: true,
+    });
+    history.go(-steps);
+  }
   function home() {
-    if (!isHome() && history.state?.paperView) {
-      history.back();
-      return;
-    }
+    if (!isHome() && history.state?.paperView)
+      return goBack(history.state.depth || 1, () => {
+        history.replaceState({ library: true }, "");
+        showHome();
+      });
     if (isHome() && !d.open) {
       imported(0);
       drawHome();
@@ -354,6 +366,7 @@ const Shelf = (() => {
       : "";
     $("#folderAdd").hidden = !addExisting || !rows.length;
     $("#folderAdd").dataset.id = current?.id || 0;
+    $("#folderFind").hidden = !current?.paperIds.length;
     $("#comparePapers").hidden = rows.length < 2;
     $("#shelfFeedback").textContent =
       (current ? current.name + "，" : "") + "顯示 " + rows.length + " 篇論文";
@@ -429,6 +442,7 @@ const Shelf = (() => {
     box.id = "paperMenu";
     box.innerHTML =
       label("open", id, "開啟論文", "book-open") +
+      label("related", id, "找相關論文", "network") +
       label(
         "describe",
         id,
@@ -904,6 +918,8 @@ const Shelf = (() => {
         return loadDoc(id);
       case "upload":
         return upload.click();
+      case "related":
+        return Finder.open("paper:" + id);
       case "describe":
         return editDescription(id);
       case "assign":
@@ -937,8 +953,10 @@ const Shelf = (() => {
     e.dataTransfer.setData("text/plain", String(dragId));
     row.classList.add("is-dragging");
   }
+  // A PDF from the publisher can go straight onto the page for finding papers.
+  const takesFiles = () => (isHome() || Finder.isOpen()) && db && !d.open;
   function dragOver(e) {
-    if (!isHome() || !db || d.open) return;
+    if (!takesFiles()) return;
     const files = e.dataTransfer.types.includes("Files");
     if (dragId === null && !files) return;
     e.preventDefault();
@@ -961,7 +979,7 @@ const Shelf = (() => {
     dragTimer = setTimeout(stopDrag, 400);
   }
   async function drop(e) {
-    if (!isHome() || !db || d.open) return;
+    if (!takesFiles()) return;
     e.preventDefault();
     const folder = item(
       Number(e.target.closest("[data-folder]")?.dataset.folder),
@@ -981,7 +999,7 @@ const Shelf = (() => {
     } else if (e.dataTransfer.files.length) {
       importPapers(
         Array.from(e.dataTransfer.files),
-        folder?.id || state.folder,
+        folder?.id || activeFolder(),
       );
     }
   }
@@ -1025,11 +1043,12 @@ const Shelf = (() => {
       else if (db && doc) refresh().catch(problem);
     });
     window.addEventListener("popstate", (e) => {
+      if (Finder.popped(e.state)) return;
       if (e.state?.paperView && e.state.id && db) loadDoc(e.state.id);
       else showHome();
     });
     document.addEventListener("keydown", (e) => {
-      if (!isHome() || d.open || e.isComposing) return;
+      if (!isHome() || Finder.isOpen() || d.open || e.isComposing) return;
       if (e.key === "Escape" && menuButton) {
         const b = menuButton;
         closeMenu();
@@ -1053,8 +1072,10 @@ const Shelf = (() => {
     form,
     isHome,
     home,
+    goBack,
     enterReader,
     activeFolder,
+    contents: () => ({ papers, folders }),
     imported,
     changed,
     message,

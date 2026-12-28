@@ -1067,6 +1067,12 @@ dialog.shelf-dialog {
   .at-library header {
     gap: 10px;
   }
+  .shelf-actions {
+    gap: 8px;
+  }
+  .shelf-actions button {
+    padding-inline: 12px;
+  }
   .shelf-paper {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
@@ -1117,6 +1123,14 @@ dialog.shelf-dialog {
   .shelf-empty {
     flex-wrap: wrap;
     gap: 7px;
+  }
+}
+@media (max-width: 720px) {
+  .shelf-actions {
+    gap: 6px;
+  }
+  .shelf-actions button {
+    padding-inline: 10px;
   }
 }
 @media (max-width: 680px) {

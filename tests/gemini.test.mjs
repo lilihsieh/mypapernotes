@@ -10,7 +10,7 @@ const origin = "https://margin.invalid";
 // Only the Mac reader's address has a server. Unless a test says otherwise, use that.
 globalThis.location = new URL(mac);
 const url = origin + "/api/gemini";
-const model = "models/gemini-3.1-flash-lite";
+const model = "models/gemini-3.5-flash-lite";
 const endpoint = "https://generativelanguage.googleapis.com/v1beta/" + model;
 function request(body, from = origin) {
   return new Request(url, {

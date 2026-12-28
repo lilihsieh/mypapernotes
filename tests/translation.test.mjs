@@ -6,7 +6,7 @@ import { handle, origin as mac } from "../scripts/local.mjs";
 
 const src = (path) => readFileSync(path, "utf8");
 const T = Function(src("public/translation.js") + "\nreturn Translation")();
-const model = "models/gemini-3.1-flash-lite";
+const model = "models/gemini-3.5-flash-lite";
 const secret = "33".repeat(32);
 const origin = "https://margin.invalid";
 // Only the Mac reader's address has a server. Unless a test says otherwise, use that.
