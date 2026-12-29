@@ -774,8 +774,12 @@ const englishText = {
   "貼上 Free tier 專案的金鑰": "Paste the key of a Free tier project",
   "只使用未綁定帳單的免費專案。網站無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。":
     "Only use a free project without a billing account. The site cannot see from the key which plan it belongs to, and a paid project may cost money. If Google asks you to upgrade, stop the setup.",
-  "我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。":
-    "My project is on the Free tier without billing, and I agree that the text a task needs is sent to Google.",
+  "Google 會用免費版收到的內容改進產品":
+    "Google uses what the free tier receives to improve its products",
+  "（歐洲經濟區、瑞士和英國的使用者除外）。分析、翻譯和提問時，論文的文字會傳給 Google。還沒公開或需要保密的論文，請不要使用 AI 功能。":
+    " (except for users in the European Economic Area, Switzerland and the UK). When you analyze, translate or ask questions, text from the paper is sent to Google. Please do not use the AI features with unpublished or confidential papers.",
+  "我已確認專案是 Free tier、未啟用帳單，也了解上面的資料用途，並同意將所需文字傳給 Google。":
+    "My project is on the Free tier without billing. I understand how Google uses the text, as described above, and I agree that the text a task needs is sent to Google.",
   "在這個瀏覽器記住金鑰，下次不用再貼。公用電腦請不要勾選。":
     "Save the key in this browser, so that I do not have to paste it again. Leave this off on a shared computer.",
   "金鑰由瀏覽器直接傳給 Google。記住的金鑰會保留到你按「中斷連線」，沒有記住則只留在這個分頁，最長 8 小時。中斷連線後，其他分頁也會停止使用。":

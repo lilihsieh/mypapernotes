@@ -636,6 +636,16 @@ function settingsAI(pending = null) {
       "網站會將分析所需的論文節錄、提問、研究方向或待翻譯文字傳給 Google。PDF 原檔與筆記留在這台裝置。",
     ) +
     "</div>";
+  // What Google does with the text, from its terms for the unpaid service. Also
+  // shown to those who connected before this was here.
+  const use =
+    '<p class="gem-use"><b>' +
+    T("Google 會用免費版收到的內容改進產品") +
+    "</b>" +
+    T(
+      "（歐洲經濟區、瑞士和英國的使用者除外）。分析、翻譯和提問時，論文的文字會傳給 Google。還沒公開或需要保密的論文，請不要使用 AI 功能。",
+    ) +
+    "</p>";
   const form = aiEnabled
     ? '<div class="row spread gem-links"><small>' +
       (Gemini.remembered()
@@ -651,7 +661,8 @@ function settingsAI(pending = null) {
           )) +
       "</small>" +
       usage +
-      "</div>"
+      "</div>" +
+      use
     : '<div class="row spread gem-links"><a target="_blank" rel="noopener noreferrer" href="https://aistudio.google.com/apikey">' +
       T("取得 API Key") +
       " " +
@@ -668,8 +679,12 @@ function settingsAI(pending = null) {
       T(
         "只使用未綁定帳單的免費專案。網站無法從金鑰驗證計費層級，付費專案可能產生費用。若 Google 要求升級，請停止設定。",
       ) +
-      '</small><label class="gem-check"><input id="freeCheck" type="checkbox"><span>' +
-      T("我已確認專案是 Free tier、未啟用帳單，並同意將所需文字傳給 Google。") +
+      "</small>" +
+      use +
+      '<label class="gem-check"><input id="freeCheck" type="checkbox"><span>' +
+      T(
+        "我已確認專案是 Free tier、未啟用帳單，也了解上面的資料用途，並同意將所需文字傳給 Google。",
+      ) +
       "</span></label>" +
       (Gemini.direct
         ? '<label class="gem-check"><input id="rememberKey" type="checkbox"' +

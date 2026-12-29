@@ -1079,6 +1079,13 @@ h2 .tag {
   accent-color: var(--g);
   flex-shrink: 0;
 }
+.gem-use {
+  margin: 14px 0;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  line-height: 1.65;
+}
 .gemini-settings .ai-option {
   padding: 14px 0;
   margin: 13px 0;

@@ -257,6 +257,25 @@ function connectionWindow(connected = false, choice = null) {
     },
   });
 }
+test("The window says what Google does with the text, before and after connecting", () => {
+  const use = "Google 會用免費版收到的內容改進產品";
+  for (const connected of [false, true]) {
+    const tab = connectionWindow(connected);
+    tab.settingsAI();
+    const [html] = tab.seen.windows,
+      at = html.indexOf(use);
+    assert.equal(html.split(use).length, 2);
+    // Google treats the free tier differently in these places.
+    assert.match(html.slice(at), /^[^。]*歐洲經濟區、瑞士和英國的使用者除外/);
+    assert.match(html, /還沒公開或需要保密的論文，請不要使用 AI 功能。/);
+    if (connected) continue;
+    // Whoever connects has it in front of the box to agree and the button.
+    const agree = html.indexOf('id="freeCheck"');
+    assert.ok(html.indexOf('id="gemKey"') < at && at < agree);
+    assert.ok(agree < html.indexOf("驗證並連接 Gemini"));
+    assert.match(html.slice(agree), /^[^/]*也了解上面的資料用途/);
+  }
+});
 test("Whoever connects for the first time chooses to be remembered, and later the choice is known", async () => {
   const box = (tab) =>
     tab.seen.windows
