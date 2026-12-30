@@ -1760,8 +1760,8 @@ dialog.shelf-dialog {
   top: 9px;
   right: -12px;
 }
-/* The profile, the backups and this device in one window. It keeps its place
-   when another part is chosen. */
+/* The profile and the backups in one window. It keeps its place when the other
+   part is chosen. */
 dialog.library-dialog {
   width: min(560px, calc(100vw - 30px));
   height: min(690px, 88dvh);

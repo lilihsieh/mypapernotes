@@ -3,7 +3,6 @@
 // check). GitHub runs it again, in a copy that only has what was pushed.
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
-import { offlineWorker } from "./margin-offline.mjs";
 
 const website = JSON.parse(
   readFileSync(new URL("./public-files.json", import.meta.url), "utf8"),
@@ -19,7 +18,9 @@ const project = [
     "lib/gemini.mjs",
     "package.json",
   ],
-  code = /^(?:scripts|tests)\/[a-z\d-]+(?:\.test)?\.(?:mjs|js|json)$/;
+  code = /^(?:scripts|tests)\/[a-z\d-]+(?:\.test)?\.(?:mjs|js|json)$/,
+  // With such a file Google sees whose website this is, also later.
+  owner = /^(?:public\/)?google[\da-f]{16}\.html$/;
 const secrets = [
   /AIza[\w-]{35}/,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
@@ -42,7 +43,7 @@ function check() {
     wrong = [];
   const permitted = new Set([...website, ...project]);
   for (const path of files) {
-    if (!permitted.has(path) && !code.test(path))
+    if (!permitted.has(path) && !code.test(path) && !owner.test(path))
       wrong.push("不在發布清單內：" + path);
     else if (!lstatSync(path).isFile()) wrong.push("不是一般檔案：" + path);
     else {
@@ -53,12 +54,6 @@ function check() {
   }
   for (const path of permitted)
     if (!files.includes(path)) wrong.push("缺少檔案：" + path);
-  try {
-    if (readFileSync("public/sw.js", "utf8") !== offlineWorker().text)
-      wrong.push("public/sw.js 不是最新的，請先執行 npm run build。");
-  } catch (error) {
-    wrong.push(error.message);
-  }
   return { count: files.length, loose, wrong };
 }
 
@@ -74,6 +69,6 @@ if (wrong.length) {
   console.error("請先處理以下問題，再發布：\n- " + wrong.join("\n- "));
   process.exit(1);
 }
-console.log(count + " 個檔案都在發布清單內，離線版本也是最新的。");
+console.log(count + " 個檔案都在發布清單內。");
 if (loose.length)
   console.log("還沒加入 git 的新檔案：\n- " + loose.join("\n- "));

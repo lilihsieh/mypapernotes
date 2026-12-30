@@ -389,6 +389,36 @@ test("A PDF without its signs is opened again when they can be loaded", async ()
   assert.deepEqual(destroyed(opened), [1, 0]);
 });
 
+test("A PDF is not called damaged when the library could not be loaded", async () => {
+  const load = (library) =>
+    Function(
+      "library",
+      source.replace(tool, "await library()") + "\nreturn PaperFile.load",
+    )(library);
+  const failing = (error) => async () => ({
+    GlobalWorkerOptions: {},
+    getDocument: () => ({
+      promise: Promise.reject(error),
+      destroy: async () => {},
+    }),
+  });
+  // Without a connection there is no library, or its other half is missing.
+  for (const library of [
+    () => Promise.reject(TypeError("Importing a module script failed.")),
+    failing(Error("Setting up fake worker failed")),
+  ]) {
+    const pdf = load(library)(new Blob(["a"]));
+    await assert.rejects(pdf.promise, /failed/);
+    assert.equal(pdf.incomplete, true);
+  }
+  for (const name of ["InvalidPDFException", "PasswordException"]) {
+    const error = Object.assign(Error("The file"), { name }),
+      pdf = load(failing(error))(new Blob(["a"]));
+    await assert.rejects(pdf.promise, { name });
+    assert.equal(pdf.incomplete, false, name);
+  }
+});
+
 test("A second reader tells the names of the signs, only as long as it is needed", async () => {
   const asked = [],
     joined = [],

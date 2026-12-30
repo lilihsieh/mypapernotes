@@ -1,156 +1,31 @@
 const LibraryTools = (() => {
   let working = false,
-    pending = null,
-    installEvent = null;
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    installEvent = e;
-  });
-  const storageStatus = async () => {
-    let estimate = {},
-      persistent = false;
-    try {
-      estimate = (await navigator.storage?.estimate()) || {};
-      persistent = (await navigator.storage?.persisted()) || false;
-    } catch {}
-    const el = $("#storageStatus");
-    if (el)
-      el.textContent =
-        (estimate.usage == null
-          ? T("無法取得使用量")
-          : T("網站已使用 {0} MB", (estimate.usage / 1048576).toFixed(1))) +
-        (persistent
-          ? " " + T("· 已取得持久化儲存")
-          : " " + T("· 一般瀏覽器儲存"));
-    const save = $("#persistLibrary");
-    if (save) save.disabled = persistent || !navigator.storage?.persist;
-  };
-  // ---- Reading without a connection. The browser keeps the files of the
-  // website (sw.js). They count as ready only after the version in use said
-  // that it has every one of them. While the window is open and files are
-  // still coming, it is asked again and again. Events are not enough: the
-  // browser may forget a version that failed before it tells about it.
-  let offline = { state: "loading" },
-    registration = null,
-    lookups = 0,
-    filling = false,
-    nextLook;
-  function offlineStatus() {
-    const el = $("#offlineStatus");
-    if (!el) return;
-    const { state, all, left, still } = offline;
-    el.textContent =
-      state === "ready"
-        ? T("離線閱讀已就緒")
-        : state === "none"
-          ? T("這個瀏覽器不支援離線使用，請保持連網。")
-          : state === "failed"
-            ? T("離線需要的檔案還沒存好。請連上網路，再按「再試一次」。")
-            : all
-              ? T("準備離線資源中… 已存好 {0} / {1} 個檔案", all - left, all)
-              : T("準備離線資源中…");
-    // Half a minute without a new file is a reason to offer another attempt.
-    $("#retryOffline").hidden = state !== "failed" && !(still >= 15);
-    clearTimeout(nextLook);
-    if (state === "loading" && registration && d.open)
-      nextLook = setTimeout(lookOffline, 2000);
-  }
-  // Asks one version for its files. "fill" lets it get the missing ones first,
-  // "clean" remove those of earlier versions.
-  // Earlier versions do not answer.
-  const askWorker = (worker, what, patience = 4000) =>
-    new Promise((resolve) => {
-      const { port1, port2 } = new MessageChannel(),
-        timer = setTimeout(() => done(null), patience);
-      function done(answer) {
-        clearTimeout(timer);
-        port1.close();
-        resolve(answer);
-      }
-      port1.onmessage = ({ data }) => done(data);
-      try {
-        worker.postMessage(what, [port2]);
-      } catch {
-        done(null);
-      }
-    });
-  // Shows what it found, unless a later look has begun meanwhile.
-  async function lookOffline() {
-    clearTimeout(nextLook);
-    const turn = ++lookups,
-      { active, waiting, installing } = registration;
-    let next = { state: "failed" };
-    // One that only waits until all tabs are closed is as good as the one in
-    // use. One that is still loading is not, even if an earlier one failed.
-    for (const worker of [active, waiting, installing]) {
-      if (!worker) continue;
-      const answer = await askWorker(worker, "check");
-      if (worker !== installing && answer?.left === 0) {
-        next = { state: "ready" };
-        break;
-      }
-      if (worker === installing || filling)
-        next = { state: "loading", ...answer };
-    }
-    if (turn === lookups) {
-      if (next.state === "loading")
-        next.still = next.left === offline.left ? (offline.still || 0) + 1 : 0;
-      offline = next;
-      offlineStatus();
-    }
-    return next.state;
-  }
-  async function startOffline(again = false) {
-    const { serviceWorker } = navigator;
-    offline = { state: serviceWorker ? "loading" : "none" };
-    offlineStatus();
-    if (!serviceWorker) return;
-    try {
-      // A first attempt that hangs is given up. The files it got are kept.
+    pending = null;
+  // Until the end of 2026 the browser kept a copy of the website, to open it
+  // without a connection. sw.js took the place of the program that answered with
+  // that copy, and what is left of both goes away here. Papers and notes are kept
+  // elsewhere (IndexedDB).
+  async function forgetCopy() {
+    // All folders of one web address share this storage, and another one may have
+    // a program and a copy of its own.
+    const here = new URL("./", location.href).href,
+      program = await navigator.serviceWorker?.getRegistration("./");
+    if (program?.scope === here) await program.unregister();
+    for (const name of await caches.keys()) {
+      // The first names did not tell the folder, but the files do.
+      const files = name.startsWith("mypapernotes-shell-")
+        ? await (await caches.open(name)).keys()
+        : [];
       if (
-        again &&
-        registration?.installing &&
-        !registration.active &&
-        !registration.waiting
+        name.startsWith("mypapernotes-files " + here + " ") ||
+        (files.length && files.every(({ url }) => url.startsWith(here)))
       )
-        await registration.unregister();
-      const reg = await serviceWorker
-        .register("./sw.js", { scope: "./" })
-        .catch(async (error) => {
-          // Without a connection, an earlier version may still be there.
-          const known = await serviceWorker.getRegistration("./");
-          if (!known) throw error;
-          return known;
-        });
-      registration = reg;
-      const state = await lookOffline();
-      if (state === "ready" && reg.active && !reg.waiting && !reg.installing)
-        askWorker(reg.active, "clean");
-      if (state !== "failed" || !reg.active || filling) return;
-      // Files can get lost. This version gets them again, or a newer one comes.
-      filling = true;
-      try {
-        offline = { state: "loading" };
-        offlineStatus();
-        await Promise.all([
-          reg.update().catch(() => {}),
-          // One that says nothing cannot get files either.
-          askWorker(reg.active, "check").then(
-            (known) => known && askWorker(reg.active, "fill", 300000),
-          ),
-        ]);
-      } finally {
-        filling = false;
-      }
-      await lookOffline();
-    } catch {
-      offline = { state: "failed" };
-      offlineStatus();
+        await caches.delete(name);
     }
   }
-  // The backups and the settings of this device are two more parts of the window
-  // with the profile. All parts are there from the start, so what was typed in one
-  // of them stays while the reader looks at another.
+  // The backups are another part of the window with the profile. Both parts are
+  // there from the start, so what was typed in one stays while the reader looks at
+  // the other.
   const backupPart = () => {
     const file =
         "<section><h4>" +
@@ -189,25 +64,6 @@ const LibraryTools = (() => {
       "</details>"
     );
   };
-  const devicePart = () =>
-    "<section><h4>" +
-    T("離線閱讀與安裝") +
-    '</h4><p id="offlineStatus" role="status"></p><div class="library-settings-actions"><button class="shelf-outline" id="retryOffline" hidden>' +
-    T("再試一次") +
-    '</button><button class="shelf-outline" id="installMargin">' +
-    I("monitor") +
-    T("安裝 My Paper Notes") +
-    "</button></div><small>" +
-    T("離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。") +
-    "</small></section><section><h4>" +
-    T("儲存空間") +
-    '</h4><p id="storageStatus">' +
-    T("正在檢查…") +
-    '</p><button class="shelf-outline" id="persistLibrary">' +
-    T("要求持久化儲存") +
-    "</button><small>" +
-    T("即使取得持久化儲存，仍建議定期備份。") +
-    "</small></section>";
   // "form" is the profile itself.
   function addParts(form, part) {
     form.dataset.part = "profile";
@@ -219,7 +75,6 @@ const LibraryTools = (() => {
         [
           ["profile", T("一般")],
           ["backup", T("備份")],
-          ["offline", T("離線與安裝")],
         ]
           .map(
             ([id, name]) =>
@@ -236,8 +91,6 @@ const LibraryTools = (() => {
       "afterend",
       '<div class="library-settings" data-part="backup">' +
         backupPart() +
-        '</div><div class="library-settings" data-part="offline">' +
-        devicePart() +
         "</div>",
     );
     d.className = "shelf-dialog library-dialog";
@@ -264,48 +117,6 @@ const LibraryTools = (() => {
     $("#restoreLibrary").onclick = () => {
       if (!working) $("#backupInput").click();
     };
-    $("#persistLibrary").onclick = async () => {
-      try {
-        const yes = await navigator.storage.persist();
-        toast(
-          yes
-            ? T("已取得持久化儲存。")
-            : T("瀏覽器未授予持久化儲存，仍可正常使用。"),
-        );
-      } catch {
-        toast(T("這個瀏覽器無法要求持久化儲存。"));
-      }
-      await storageStatus();
-    };
-    $("#installMargin").onclick = async () => {
-      if (installEvent) {
-        const event = installEvent;
-        installEvent = null;
-        await event.prompt();
-      } else {
-        d.close();
-        modal(
-          T("安裝 My Paper Notes"),
-          "<p>" +
-            T("Mac Safari：選擇「檔案」→「加入 Dock」。") +
-            "<br>" +
-            T(
-              "Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 My Paper Notes」。",
-            ) +
-            "<br>" +
-            T("iPhone Safari：分享 → 加入主畫面。") +
-            "</p><p>" +
-            T(
-              "若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。",
-            ) +
-            "</p>",
-        );
-      }
-    };
-    $("#retryOffline").onclick = () => startOffline(true);
-    storageStatus();
-    offlineStatus();
-    if (registration) lookOffline();
     AutoBackup.draw();
   }
   const messageOf = (error, otherwise) =>
@@ -611,7 +422,7 @@ const LibraryTools = (() => {
       e.target.value = "";
       if (file) inspect(async () => ({ file }));
     };
-    startOffline();
+    forgetCopy().catch(() => {});
   }
   return { init, view, addParts, showDrive };
 })();

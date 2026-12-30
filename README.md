@@ -2,11 +2,11 @@
 
 ## [開啟 My Paper Notes 線上版](https://lilihsieh.github.io/mypapernotes/)
 
-直接點上方連結，按「匯入 PDF」就能開始閱讀、畫線和寫筆記。網站公開使用，免安裝、免登入。要使用 AI 翻譯與問答，請在網站內點「連接 Gemini」，使用自己的金鑰。
+直接點上方連結，按「匯入 PDF」就能開始閱讀、畫線和寫筆記。網站公開使用，免安裝、免登入，使用時要連上網路。要使用 AI 翻譯與問答，請在網站內點「連接 Gemini」，使用自己的金鑰。
 
 網站有中文和英文兩種介面。按首頁右上角的「EN」或「中文」就能切換，也可以在「個人設定」選擇「網站語言」。
 
-**每個人的論文和筆記都存在自己使用的瀏覽器。** 不同裝置、瀏覽器及網址之間不會自動同步。已在其他網址存過論文的讀者可以[用備份搬過來](#從原網站搬移論文)。
+**每個人的論文和筆記都存在自己使用的瀏覽器。** 不同裝置、瀏覽器及網址之間不會自動同步。清除網站資料、重置瀏覽器或遺失裝置，都會讓論文和筆記消失，請開啟[自動備份](#自動備份)。已在其他網址存過論文的讀者可以[用備份搬過來](#從原網站搬移論文)。
 
 網站原名 Margin，舊網址 `lilihsieh.github.io/margin/` 已經停用。在同一個瀏覽器開啟新網址，就會看到原本的論文和筆記，不用搬移。以前的 `.marginbackup` 備份檔也可以照常還原。如果曾把舊網站加入 Dock，那個 App 的資料是分開存的，請先在裡面匯出備份，再到新網址還原。
 
@@ -14,7 +14,7 @@
 
 1. 將整個壓縮檔解開，放進你想長期保留的資料夾。請把自己的 PDF 和備份檔放在專案資料夾外。
 2. 本機版需要 Node.js 22 或更新版本。若電腦尚未安裝，請從 [Node.js 官網](https://nodejs.org/en/download) 取得 LTS 版。程式不會自動安裝軟體或開通付費服務。
-3. 按兩下 `Start-MyPaperNotes.command`。啟動器會在這台電腦開啟[本機版](http://127.0.0.1:43186/)。閱讀時可將「終端機」視窗縮小。結束服務可在該視窗按 Control + C。
+3. 按兩下 `Start-MyPaperNotes.command`。啟動器會在這台電腦開啟[本機版](http://127.0.0.1:43186/)。閱讀時請讓「終端機」視窗開著，可以縮小。結束服務可在該視窗按 Control + C。
 4. 如果常用 Safari，請在 Safari 開啟上方固定網址並加入書籤。平常使用同一個瀏覽器、使用者設定檔和網址。避免使用私密瀏覽。改用 `localhost` 或不同連接埠會看不到原本的論文。
 
 如果無法雙擊啟動，請在「終端機」輸入 `cd`，空一格後把解壓縮的資料夾拖進視窗，按 Return，再輸入 `npm start` 並開啟上方本機網址。無須執行 `npm install`。請勿直接雙擊 `public/index.html`。
@@ -83,14 +83,6 @@
 之後有變動時，通常幾分鐘內就會自動存檔。論文很多時，兩次備份最多相隔半小時。每次都存成新檔案，讀回來核對過，才清掉比較舊的。每天留最後一份，保留最近 5 天。
 
 網站不會覆寫任何檔案，也只會刪除內容和當初存的完全一樣的備份，資料夾裡的其他東西都不會動。檔名沒有時間的備份是更新前存的，網站不會清掉，不需要時可以自己刪。如果電腦在存檔途中當機，資料夾裡可能會留下 `.crswap` 結尾的暫存檔，那是瀏覽器的檔案，也可以自己刪。
-
-## 安裝和離線使用
-
-- 首次開啟後，按右上角的「個人設定」→「離線與安裝」，確認顯示「離線閱讀已就緒」。網站會逐一確認需要的檔案都存好了，才會這樣顯示。沒有存好時，請連上網路後按「再試一次」。之後可離線開啟已匯入的 PDF、看譯文、編輯筆記及整理資料夾。
-- 線上版請把開啟後的網址 https://lilihsieh.github.io/mypapernotes/public/ 加入書籤，離線時從這個網址進入。
-- 在同一個地方可按「要求持久化儲存」。瀏覽器決定是否核准。清除網站資料、重置瀏覽器或遺失裝置仍可能讓論文和筆記消失。
-- Mac Safari 可選「檔案」→「加入 Dock」。Chrome 或 Edge 可在「個人設定」→「離線與安裝」點「安裝 My Paper Notes」。若安裝後沒有看到論文，請在 App 內從備份還原一次，再固定使用同一入口。
-- 每次更換版本前先備份。更新後關閉舊版所有分頁與獨立 App，再重新開啟。新版本只替換網站自身的離線資源。
 
 ## 閱讀與筆記
 
@@ -165,11 +157,11 @@ AI 寫的內容和自動查到的出版資料都可能有錯。寫進報告前�
 
 線上版由 GitHub Pages 發布，推送到 `main` 後會自動更新。網站沒有後端，也不需要雲端資料庫。訪客各自使用自己瀏覽器中的論文、筆記和金鑰。
 
-1. 修改 `public/` 內的檔案或 `scripts/offline-worker.js` 後，執行 `npm run build` 更新離線版本。
+1. 修改 `public/` 內的 `.js`、`.mjs` 或 `.css` 檔後，把 `public/index.html` 和 `public/gemini.js` 裡的 `?v=` 數字都加一。瀏覽器看到新的網址，才會馬上拿新的檔案，不會新舊混用。
 2. 新增或修改畫面文字時，把中文寫在 `T("…")` 裡，並在 `public/english.js` 補上英文。漏掉翻譯時，`npm test` 會指出是哪一句。
-3. 推送前執行 `npm run check`。GitHub Pages 會公開儲存庫裡的每一個檔案，所以這個指令檢查的不只是 `public/`：有沒有發布清單以外的檔案、像金鑰的內容，離線版本是不是最新的，最後再執行所有測試。
+3. 推送前執行 `npm run check`。GitHub Pages 會公開儲存庫裡的每一個檔案，所以這個指令檢查的不只是 `public/`：有沒有發布清單以外的檔案、像金鑰的內容，最後再執行所有測試。
 4. 確認沒有加入 PDF、備份、金鑰或個人資料，再推送到 `main`。GitHub 會用一份乾淨的副本再檢查一次（`.github/workflows/check.yml`），沒有通過時會通知你。
-5. 等 GitHub Pages 更新完成後，關掉這個網站的所有分頁再打開，才會換成新版。然後在「個人設定」→「離線與安裝」檢查離線狀態。
+5. 等 GitHub Pages 更新完成後，重新整理網站就會換成新版。
 
 「連接 Google Drive」需要 Google 發給網站的用戶端 ID（Client ID），寫在 `public/drive.js` 的 `client`。它是公開的，只能在登記過的網址使用。留空時，網站不會顯示 Google Drive。要換成自己的，請在 [Google Cloud](https://console.cloud.google.com/) 建立專案，再照順序設定：
 
@@ -178,6 +170,7 @@ AI 寫的內容和自動查到的出版資料都可能有錯。寫進報告前�
 3. 在「Branding」的「Authorized domains」填網域（例如 `帳號.github.io`，不加 `https://`），再填首頁、隱私權政策和使用條款的網址。沒填好，下一步的按鈕就不能按。這兩頁在 `public/privacy.html` 和 `public/terms.html`，架設自己的網站時，請先改成符合自己情況的內容和聯絡方式。
 4. 回到「Audience」按「Publish app」。
 5. 在「Clients」新增「Web application」的用戶端，把網站的網址（例如 `https://帳號.github.io`）加到「Authorized JavaScript origins」。
+6. 想讓 Google 的視窗顯示網站的名稱和標誌，可以再做這一步：在 [Search Console](https://search.google.com/search-console) 選「HTML file」，證明網站是你的，再回到「Branding」按「Verify branding」。Google 給的 `google….html` 要放在儲存庫的最上層。驗證成功後也請留著，Google 之後還會再檢查。
 
 用戶端密碼（Client secret）用不到，請不要放進儲存庫。網站送出資料的對象有變動時，要一起更新 `public/privacy.html`。
 
@@ -185,11 +178,12 @@ AI 寫的內容和自動查到的出版資料都可能有錯。寫進報告前�
 
 ## 開發及測試
 
-- 執行 `npm run build` 會檢查 `public/` 的部署清單，再從 `scripts/offline-worker.js` 產生 `public/sw.js`，裡面有每個檔案的指紋。新增網站資源時一併維護 `scripts/public-files.json`，其他新檔案則要加到 `scripts/check-release.mjs`。請勿將私人檔案放到清單內。
+- 新增網站資源時一併維護 `scripts/public-files.json`，其他新檔案則要加到 `scripts/check-release.mjs`。請勿將私人檔案放到清單內。
+- 請保留 `public/sw.js`。2026 年底以前，網站會在瀏覽器裡存一份自己的副本，沒有網路時也能開啟。現在不再這樣做，這個檔案負責讓存過副本的瀏覽器換成新版。刪掉它，那些瀏覽器會一直停在舊版。
 - 執行 `npm test` 使用 Node.js 內建測試工具。Gemini 測試採用模擬回應，不需要金鑰。
 - 學校清單 `public/libraries.json` 整理自 [LibProxy Database](https://libproxy-db.org/) 和 [Zotero](https://www.zotero.org/openurl_resolvers) 的公開資料，採 CC BY-SA 4.0 授權，說明在 `public/libraries-license.txt`。
 - `public/pdf-signs.json` 是 PDF.js 的字元對照表和標準字型，中文論文和特殊符號靠它才能讀出文字。它由 `scripts/pdf-signs.mjs` 從 pdfjs-dist 4.10.38 產生，要換 PDF.js 版本時才需要重做。授權說明在 `public/pdf-signs-license.txt`。
 - `public/page-parts.js` 依文字在頁面上的位置分出標題、段落、圖表、註腳和出版資訊。`public/font-signs.js` 修正字型裡存錯的符號，`public/font-shapes.js` 從字型裡的圖形認出 `=`、`<`、`±` 等符號。改動這些檔案後，請用幾篇不同出版社的論文對照原本的版面。
 - 執行 `npm start` 只監聽 `127.0.0.1:43186`。程式檔案由伺服器提供，論文和筆記由瀏覽器的 IndexedDB 管理。
 
-[GitHub Pages 發布設定](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Mac Safari 網頁 App](https://support.apple.com/en-gb/104996)
+[GitHub Pages 發布設定](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)

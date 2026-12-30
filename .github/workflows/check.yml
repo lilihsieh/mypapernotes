@@ -1,5 +1,5 @@
-# Checks every push in a clean copy: only files from the list, an offline worker
-# that belongs to them, and all tests. It cannot change or publish anything.
+# Checks every push in a clean copy: only files from the list, and all tests. It
+# cannot change or publish anything.
 name: Check
 on: [push, pull_request]
 permissions:

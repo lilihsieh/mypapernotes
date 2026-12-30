@@ -16,7 +16,6 @@ const others = [
   "outline.js",
   "page-parts.js",
   "evidence.js",
-  "sw.js",
 ];
 const scripts = readdirSync("public").filter(
   (name) => name.endsWith(".js") && !others.includes(name),

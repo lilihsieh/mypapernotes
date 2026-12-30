@@ -2939,7 +2939,7 @@ async function importPapers(files, folderId = 0, source = null) {
           (writing
             ? T("儲存失敗，請檢查瀏覽器空間。")
             : pdf.incomplete
-              ? T("有些文字的資料無法載入，請檢查網路連線，再匯入一次。")
+              ? T("匯入需要的檔案無法載入，請檢查網路連線，再匯入一次。")
               : T("無法讀取，請確認是未加密的 PDF。")),
       );
     } finally {

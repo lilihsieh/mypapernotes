@@ -63,7 +63,12 @@ const PaperFile = (() => {
       return { lib, task, reader: await task.promise };
     }
     const promise = read().then(({ reader }) => reader);
-    promise.catch(end);
+    promise.catch((error) => {
+      // What is wrong with the file itself has a name that ends like this.
+      // Anything else means that the library could not be loaded.
+      if (!/Exception$/.test(error?.name)) pdf.incomplete = true;
+      end();
+    });
     // A second reader knows what the fonts call their signs. It is only there
     // while a page needs it, because it takes more room.
     let second = null;
@@ -151,7 +156,8 @@ const PaperFile = (() => {
         await last?.then(({ task }) => close(task)).catch(() => {});
       },
     };
-    // Its text and pictures have gaps when the signs could not be loaded.
+    // Its text and pictures have gaps when the signs could not be loaded, and
+    // there is nothing of it without the library.
     const pdf = { promise, end, signs, incomplete: false };
     return pdf;
   }

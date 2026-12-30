@@ -268,7 +268,7 @@ test("A PDF is not stored with gaps in its text", async () => {
   const l = await library();
   l.seen.incomplete = true;
   assert.equal(await l.import("Some signs of this paper"), undefined);
-  assert.match(l.seen.window, /download\.pdf · 有些文字的資料無法載入/);
+  assert.match(l.seen.window, /download\.pdf · 匯入需要的檔案無法載入/);
   assert.deepEqual(l.ids(), []);
   // The connection is back.
   l.seen.incomplete = false;

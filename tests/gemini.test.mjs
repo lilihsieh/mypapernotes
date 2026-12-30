@@ -766,7 +766,7 @@ function websiteTab(
     "core",
     "setTimeout",
     "globalThis",
-    clientSource.replace('import("./gemini-core.mjs")', "core"),
+    clientSource.replace(/import\("\.\/gemini-core\.mjs\?v=\d+"\)/, "core"),
   )(
     () => assert.fail("the website has no /api/gemini"),
     tab,

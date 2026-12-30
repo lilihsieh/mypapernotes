@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,46 +10,24 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { handle, origin } from "../scripts/local.mjs";
-import { offlineWorker } from "../scripts/margin-offline.mjs";
-import { before, folder, start, stores, workerFor } from "./worker.mjs";
 const host = new URL(origin).host;
 const load = (path) =>
   handle(new Request(origin + path, { headers: { host } }));
-const earlier = [
-    "margin-shell-988b36f51e811463",
-    "margin-shell-5f60f51a5f562783",
-    "margin-shell-276785bd2dd27caf",
-    "margin-shell-ec996482bb9719e0",
-  ],
-  last = earlier.at(-1);
-// The offline worker of a small website.
-const small = { "./": "page", "app.js": "script" };
-const worker = (stored, pages) =>
-  start(workerFor(small, "v1"), {
-    all: stores(stored),
-    site: (path) => small[path],
-    pages,
-  });
-test("The place where the website starts is stable and all offline resources are available", async () => {
-  const page = await load("/");
-  const html = await page.text();
+test("The place where the website starts is stable and all its files are available", async () => {
+  const html = await (await load("/")).text();
   assert.ok(html.includes('id="shelfTitle"'));
   assert.ok(html.includes('id="backupInput"'));
   assert.ok(!html.includes("論文、筆記和資料夾只儲存在這個瀏覽器。"));
-  const manifest = await (await load("/manifest.webmanifest")).json();
-  const at = (path) => new URL(path, origin).pathname;
-  assert.equal(at(manifest.start_url), "/");
-  const sw = await (await load("/sw.js")).text();
-  const files = JSON.parse(sw.match(/const FILES = (\{[^}]*\});/)[1]),
-    paths = Object.keys(files).map(at);
+  const paths = JSON.parse(readFileSync("scripts/public-files.json", "utf8"))
+    .filter((path) => !path.endsWith(".txt"))
+    .map((path) => path.slice("public".length));
   for (const entry of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
     const url = new URL(entry[1], origin);
     if (url.origin === origin)
       assert.ok(paths.includes(url.pathname), url.pathname);
   }
-  for (const { src } of manifest.icons) assert.ok(paths.includes(at(src)));
   for (const path of paths) {
     const r = await load(path + "?v=13");
     assert.equal(r.status, 200, path);
@@ -65,11 +42,10 @@ test("The place where the website starts is stable and all offline resources are
     ),
   );
 });
-test("The website starts and works offline from the subfolder that GitHub Pages serves", async () => {
-  const at = (path) => new URL(path, folder).href;
-  const inside = (path) => assert.ok(at(path).startsWith(folder), path);
-  const entry = readFileSync("index.html", "utf8");
-  const links = [...entry.matchAll(/(?:href="|url=)([^"]+)"/g)];
+test("The website works in the subfolder that GitHub Pages serves", () => {
+  const folder = "https://reader.github.io/mypapernotes/public/",
+    entry = readFileSync("index.html", "utf8"),
+    links = [...entry.matchAll(/(?:href="|url=)([^"]+)"/g)];
   assert.equal(links.length, 3);
   for (const [, link] of links)
     assert.equal(
@@ -77,66 +53,23 @@ test("The website starts and works offline from the subfolder that GitHub Pages 
       folder,
     );
   const html = readFileSync("public/index.html", "utf8");
-  for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g)) inside(link);
-  const manifest = JSON.parse(
-    readFileSync("public/manifest.webmanifest", "utf8"),
+  for (const [, link] of html.matchAll(/(?:href|src)="([^"]+)"/g))
+    assert.ok(new URL(link, folder).href.startsWith(folder), link);
+});
+test("All programs and styles have the number of this version, so that no browser mixes them with those of another", () => {
+  const html = readFileSync("public/index.html", "utf8"),
+    [first, ...others] = [
+      ...html.matchAll(/(?:href|src)="[^"]+\.(?:css|js)([^"]*)"/g),
+    ].map(([, number]) => number);
+  assert.match(first, /^\?v=\d+$/);
+  assert.ok(others.length > 30);
+  assert.deepEqual([...new Set(others)], [first]);
+  // This one is only loaded when it is needed.
+  assert.ok(
+    readFileSync("public/gemini.js", "utf8").includes(
+      'import("./gemini-core.mjs' + first + '")',
+    ),
   );
-  assert.equal(at(manifest.start_url), folder);
-  assert.equal(at(manifest.scope), folder);
-  for (const { src } of manifest.icons) inside(src);
-
-  // The real worker with the real files, which it compares with its list.
-  const { all, open, run, ask } = start(readFileSync("public/sw.js", "utf8"), {
-    site: (path) =>
-      readFileSync("public/" + (path === "./" ? "index.html" : path)),
-  });
-  await run("install");
-  const [kept] = all.values();
-  for (const url of kept.keys()) inside(url);
-  assert.equal((await ask("check")).left, 0);
-  assert.equal(await (await open(folder)).text(), html);
-  assert.equal(
-    await (await open(folder + "app.js?v=13")).text(),
-    readFileSync("public/app.js", "utf8"),
-  );
-  assert.equal(open("https://reader.github.io/app.js"), undefined);
-});
-test("The former address leads to this one in the browsers that know it", async () => {
-  const { all, run } = worker({
-    [last]: [before, before + "app.js"],
-    "margin-shell-unknown": [before],
-    "mypapernotes-shell-older": [folder],
-    "somebody-else": ["https://reader.github.io/other/"],
-  });
-  await run("install");
-  // Whichever version is still there, it finds the way, also before this one is
-  // in charge.
-  for (const name of earlier) {
-    const page = await (await all.get(name).get(before)).text();
-    assert.ok(page.includes('location.replace("' + folder + '")'));
-  }
-  assert.ok(all.get(last).has(before + "app.js"));
-  await run("activate");
-  for (const name of earlier)
-    assert.deepEqual([...all.get(name).keys()], [before]);
-  assert.ok(!all.has("margin-shell-unknown"));
-  assert.ok(!all.has("mypapernotes-shell-older"));
-  assert.ok(all.has("somebody-else"));
-  assert.equal(all.size, earlier.length + 2);
-});
-test("A page that is still open at the former address keeps its files", async () => {
-  const { all, run } = worker({ [last]: [before, before + "app.js"] }, [
-    before,
-  ]);
-  await run("install");
-  await run("activate");
-  assert.ok(all.get(last).has(before + "app.js"));
-});
-test("A new reader gets no leftovers of the former address", async () => {
-  const { all, run } = worker();
-  await run("install");
-  await run("activate");
-  assert.equal(all.size, 1);
 });
 test("The page carries the Mac reader's security policy, because GitHub Pages cannot send one", async () => {
   const mac = (await load("/")).headers.get("Content-Security-Policy");
@@ -250,13 +183,7 @@ test("Mac reader supports Gemini sessions and translation with a simulated provi
   assert.equal(result.status, 200);
   assert.match(await result.text(), /人們閱讀論文/);
 });
-test("The offline worker belongs to the files that are here now", () => {
-  assert.ok(
-    readFileSync("public/sw.js", "utf8") === offlineWorker().text,
-    "run npm run build",
-  );
-});
-test("A release is refused with files that are not on the list, keys or an old offline worker", (t) => {
+test("A release is refused with files that are not on the list and with keys", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "mypapernotes-release-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => spawnSync("git", args, { cwd, encoding: "utf8" });
@@ -290,11 +217,14 @@ test("A release is refused with files that are not on the list, keys or an old o
   // The project ignores these, so a push does not take them along.
   put("thesis.pdf", "%PDF-");
   put("papers.mypapernotes", "backup");
+  // Google gave the owner of the website this one.
+  put("google0123456789abcdef.html", "google-site-verification");
   assert.equal(check().status, 0);
   for (const [name, text, expected] of [
     ["notes.txt", "my notes", /不在發布清單內：notes\.txt/],
     ["tests/letter.docx", "private", /不在發布清單內：tests\/letter\.docx/],
     ["public/extra.js", "", /不在發布清單內：public\/extra\.js/],
+    ["google-notes.html", "my notes", /不在發布清單內：google-notes\.html/],
     [
       "tests/key.test.mjs",
       "AIza" + "x".repeat(35),
@@ -310,27 +240,7 @@ test("A release is refused with files that are not on the list, keys or an old o
       git("rm", "-q", "--cached", name);
       rmSync(join(cwd, name));
     }
-  const style = readFileSync("public/style.css");
-  put("public/style.css", style + "\n/* changed */");
-  assert.match(check().said, /sw\.js 不是最新的/);
-  put("public/style.css", style);
   rmSync(join(cwd, "public/app.js"));
   assert.match(check().said, /缺少檔案：public\/app\.js/);
   assert.equal(check().status, 1);
-});
-test("Build refuses private documents in public before generating a new cache", (t) => {
-  const cwd = mkdtempSync(join(tmpdir(), "mypapernotes-build-"));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  mkdirSync(join(cwd, "public"));
-  const personal = join(cwd, "public", "test.mypapernotes");
-  writeFileSync(personal, "sample");
-  const build = spawnSync(
-    process.execPath,
-    [resolve("scripts/margin-offline.mjs")],
-    { cwd, encoding: "utf8" },
-  );
-  assert.notEqual(build.status, 0);
-  assert.match(build.stderr, /未列入部署清單/);
-  assert.equal(readFileSync(personal, "utf8"), "sample");
-  assert.ok(!existsSync(join(cwd, "public", "sw.js")));
 });

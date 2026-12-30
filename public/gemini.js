@@ -245,7 +245,7 @@ const Gemini = (() => {
   }
   // The same request checks as the server, with the key going straight to Google.
   async function askInTab(data, signal) {
-    const { askGemini, ttl } = await import("./gemini-core.mjs");
+    const { askGemini, ttl } = await import("./gemini-core.mjs?v=24");
     const connecting = data.action === "connect";
     // The last moment before the key and the text leave this browser.
     if (!connecting) check();

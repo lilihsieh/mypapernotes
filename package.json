@@ -5,9 +5,7 @@
   "scripts": {
     "start": "node scripts/local.mjs",
     "test": "node --test tests/*.test.mjs",
-    "build": "node scripts/margin-offline.mjs",
-    "check": "node scripts/check-release.mjs && npm test",
-    "offline": "node scripts/margin-offline.mjs"
+    "check": "node scripts/check-release.mjs && npm test"
   },
   "engines": {
     "node": ">=22"

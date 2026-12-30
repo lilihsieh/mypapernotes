@@ -294,8 +294,8 @@ const englishText = {
   "PDF 匯入完成": "PDF imported",
   "儲存失敗，請檢查瀏覽器空間。":
     "Could not save. Check the browser’s storage space.",
-  "有些文字的資料無法載入，請檢查網路連線，再匯入一次。":
-    "Some of its characters could not be loaded. Check your internet connection, then import it again.",
+  "匯入需要的檔案無法載入，請檢查網路連線，再匯入一次。":
+    "Some files needed for the import could not be loaded. Check your connection, then import it again.",
   "無法讀取，請確認是未加密的 PDF。":
     "Could not read this file. Make sure that it is a PDF without a password.",
   "已匯入 {0} 篇論文": "Imported {0:paper|papers}",
@@ -899,23 +899,10 @@ const englishText = {
     "Your browser cannot store this setting, so it only counts in this tab.",
 
   // Backup and settings
-  無法取得使用量: "The space in use is unknown",
-  "網站已使用 {0} MB": "This site uses {0} MB",
-  "· 已取得持久化儲存": "· protected storage",
-  "· 一般瀏覽器儲存": "· regular browser storage",
-  離線閱讀已就緒: "Ready for reading offline",
-  "這個瀏覽器不支援離線使用，請保持連網。":
-    "This browser cannot keep the site for offline use. Stay online.",
-  "離線需要的檔案還沒存好。請連上網路，再按「再試一次」。":
-    "Some files for offline reading are still missing. Go online and choose “Try again”.",
-  "準備離線資源中…": "Getting ready for reading offline…",
-  "準備離線資源中… 已存好 {0} / {1} 個檔案":
-    "Getting ready for reading offline… {0} of {1} files stored",
   "請等論文載入完成。": "Wait until your papers have loaded.",
   設定分類: "Parts of the settings",
   一般: "General",
   備份: "Backup",
-  離線與安裝: "Offline",
   備份檔: "Backup file",
   其他備份方式: "Other ways to back up",
   自動備份到這台電腦: "Automatic backup on this computer",
@@ -927,28 +914,6 @@ const englishText = {
   "還原會保留這裡現有的論文和筆記，已經有的不會重複加入。備份包含私人資料，請妥善保管。":
     "Restoring keeps the papers and notes you have here, and nothing is added twice. Backups contain private data, so keep them safe.",
   自動備份: "Automatic backup",
-  儲存空間: "Storage",
-  "正在檢查…": "Checking…",
-  要求持久化儲存: "Ask for protected storage",
-  "即使取得持久化儲存，仍建議定期備份。":
-    "Even with protected storage, it is a good idea to back up regularly.",
-  離線閱讀與安裝: "Offline reading and installation",
-  "安裝 My Paper Notes": "Install My Paper Notes",
-  "離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。":
-    "You can read and edit imported papers offline. New Gemini translations and analyses need a connection.",
-  "已取得持久化儲存。": "Your data now has protected storage.",
-  "瀏覽器未授予持久化儲存，仍可正常使用。":
-    "The browser did not grant protected storage. Everything still works as usual.",
-  "這個瀏覽器無法要求持久化儲存。":
-    "This browser does not offer protected storage.",
-  "Mac Safari：選擇「檔案」→「加入 Dock」。":
-    "Safari on a Mac: choose “File” → “Add to Dock”.",
-  "Chrome 或 Edge：在網址列或瀏覽器選單找「安裝 My Paper Notes」。":
-    "Chrome or Edge: look for “Install My Paper Notes” in the address bar or the browser menu.",
-  "iPhone Safari：分享 → 加入主畫面。":
-    "Safari on an iPhone: Share → Add to Home Screen.",
-  "若目前的瀏覽器不支援安裝，仍可直接使用網站。獨立 App 的資料可能與瀏覽器分開，請先匯出備份。":
-    "If this browser cannot install the site, you can still use it here. An installed app may keep its data apart from the browser, so export a backup first.",
   讀取論文和筆記: "Reading papers and notes",
   建立備份檔: "Making the backup file",
   "{0}這份備份會無法還原，所以沒有下載。請重新打開瀏覽器再試。":
