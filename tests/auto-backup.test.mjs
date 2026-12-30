@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
 import { memory, rows } from "./database.mjs";
+import { settle } from "./settle.mjs";
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 const load = (names, result, scope = {}) =>
   Function(
@@ -367,7 +368,7 @@ async function site(idb = memory(), { folder } = {}) {
   const downloads = [],
     timers = [],
     messages = [],
-    line = { classList: { toggle() {} }, innerHTML: "" },
+    line = { innerHTML: "" },
     page = Function(
       "window",
       "navigator",
@@ -381,7 +382,7 @@ async function site(idb = memory(), { folder } = {}) {
         `
         let db, views = 0;
         const $ = (name) =>
-            name === "#backupStatus" ? line : name === ".profile-btn" ? { classList: { toggle() {} } } : null,
+            name === "#backupStatus" ? line : name === ".profile-btn" ? { classList: { toggle() {} }, setAttribute() {} } : null,
           E = (x) => x, I = (name) => "[" + name + "]", B = (icon, text) => "<" + text + ">",
           toast = (text) => messages.push(text), location = { hostname: "localhost" },
           Shelf = { isHome: () => true, contents: () => ({ papers: [1] }) },
@@ -420,9 +421,6 @@ async function site(idb = memory(), { folder } = {}) {
       messages,
       line,
     );
-  const settle = async () => {
-    for (let n = 0; n < 60; n++) await new Promise((go) => setImmediate(go));
-  };
   await page.open();
   page.AutoBackup.init();
   await settle();
@@ -431,7 +429,8 @@ async function site(idb = memory(), { folder } = {}) {
     downloads,
     messages,
     settle,
-    line: () => line.innerHTML,
+    // What the home page says about backups, if anything.
+    line: () => (line.hidden ? null : line.innerHTML),
     state: () => Object.fromEntries(rows(idb, "margin-auto-backup", "state")),
     // The next backup that is waiting, if there is one.
     planned: () => timers.find(({ delay }) => delay < 3600000),
@@ -515,6 +514,11 @@ test("The reader sees it when the record of the backups cannot be stored", async
   assert.doesNotMatch(tab.line(), /停住了/);
   assert.ok(tab.planned());
 });
+// Nobody looks for a file, or changes something, within the same millisecond.
+const later = async () => {
+  const now = Date.now();
+  while (Date.now() <= now) await new Promise((go) => setTimeout(go, 1));
+};
 test("A download only counts as received once the reader has seen the file", async () => {
   const idb = memory(),
     tab = await site(idb);
@@ -524,7 +528,6 @@ test("A download only counts as received once the reader has seen the file", asy
   assert.equal(tab.downloads.length, 1);
   // The browser may have blocked it, or the reader may have cancelled it.
   assert.match(tab.line(), /看得到嗎.*<有，收到了>.*<沒有，再下載一次>/);
-  assert.doesNotMatch(tab.line(), /\[check\]/);
   // Nothing is downloaded over and over, and the question comes back later.
   assert.equal(tab.planned(), undefined);
   const again = await site(idb);
@@ -535,14 +538,17 @@ test("A download only counts as received once the reader has seen the file", asy
   assert.equal(again.downloads.length, 1);
   assert.equal(again.views, 1);
   assert.match(again.line(), /看得到嗎/);
+  await later();
   await again.AutoBackup.arrived(true);
   await again.settle();
-  assert.match(again.line(), /^\[check\].*上次送出下載/);
+  assert.equal(again.line(), null);
   assert.equal(again.downloads.length, 1);
-  // The next one is only announced as sent.
+  // With that answer, the next ones are sent without a question.
+  await later();
   await again.AutoBackup.save();
   await again.settle();
-  assert.match(again.line(), /^\[download\].*上次送出下載/);
+  assert.equal(again.downloads.length, 2);
+  assert.equal(again.line(), null);
   // After a month without a look, the question returns.
   const { rows: state } = idb.databases
     .get("margin-auto-backup")
@@ -562,7 +568,7 @@ test("A backup in a folder is read back, so nobody has to confirm it", async () 
   await tab.settle();
   assert.equal(folder.names().length, 1);
   assert.equal(await noteIn(folder.at.get(folder.names()[0])), "在資料夾裡");
-  assert.match(tab.line(), /^\[check\].*上次自動備份/);
+  assert.equal(tab.line(), null);
   assert.deepEqual(tab.downloads, []);
   // Without a change, the next visit leaves the folder as it is.
   assert.equal(tab.planned(), undefined);

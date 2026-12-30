@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
 import { memory } from "./database.mjs";
+import { settle } from "./settle.mjs";
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 
 // The window for backups with the real backup code and database. "refresh" is
@@ -69,9 +70,6 @@ async function site({ refresh = async () => {}, parse, estimate } = {}) {
   );
   await page.open();
   page.LibraryTools.init();
-  const settle = async () => {
-    for (let n = 0; n < 60; n++) await new Promise((go) => setImmediate(go));
-  };
   return Object.assign(Object.create(page), {
     database: idb.databases.get("margin-reader"),
     messages,

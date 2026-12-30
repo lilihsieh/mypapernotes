@@ -531,8 +531,7 @@ const AutoBackup = (() => {
       B("folder", T("選擇備份資料夾"), "AutoBackup.choose()", "green"),
     start: () =>
       B("download", T("開啟自動備份"), "AutoBackup.start()", "green"),
-    save: (style = "green") =>
-      B(saving(), T("立即備份"), "AutoBackup.save()", style),
+    save: () => B(saving(), T("立即備份"), "AutoBackup.save()", "green"),
     again: () => B(saving(), T("再試一次"), "AutoBackup.save()", "green"),
     resume: () => B("check", T("繼續自動備份"), "AutoBackup.resume()", "green"),
     change: () =>
@@ -553,13 +552,6 @@ const AutoBackup = (() => {
         "shelf-outline",
       ),
     leave: () => B("x", T("中斷連接"), "AutoBackup.stop()", "shelf-outline"),
-    settings: () =>
-      B(
-        "settings-2",
-        T("設定備份"),
-        "LibraryTools.view('backup')",
-        "shelf-outline",
-      ),
     answers: () =>
       B("check", T("有，收到了"), "AutoBackup.arrived(true)", "green") +
       B(
@@ -600,53 +592,15 @@ const AutoBackup = (() => {
       E(folder.name),
       always,
     );
-  // Changes that wait for a day are worth a second look.
-  const late = ({ waiting, since }) =>
-    waiting && Date.now() - since > 24 * hour;
-  function driveLine(mode, state) {
-    const { last, waiting } = state,
-      before = last
-        ? T("上次備份到 Google Drive：{0}", when(last.time))
-        : T("已連接 Google Drive"),
-      stuck = waiting && (hitch || mode === "closed");
-    if (working)
-      return (
-        I("cloud-upload") +
-        "<span>" +
-        T("正在備份到 Google Drive…") +
-        " " +
-        stage +
-        "</span>"
-      );
-    if (stuck && late(state))
-      return (
-        "<p><strong>" +
-        T("有超過一天的變動還沒有備份。") +
-        "</strong>" +
-        before +
-        (hitch ? T("。{0}", hitch) : "") +
-        "</p>" +
-        button.save()
-      );
-    return (
-      (stuck ? "" : I("check")) +
-      "<span>" +
-      before +
-      (stuck ? T("，之後有新的變動") + (hitch ? T("。{0}", hitch) : "") : "") +
-      "</span>" +
-      (stuck ? button.save("shelf-outline") : "")
-    );
-  }
-  // The home page stays quiet unless the backup needs the reader.
+  // A backup that was switched on does not get any further without the reader, or
+  // changes have been waiting for Google Drive for a day.
+  const stuck = (mode, { waiting, since }) =>
+    !["off", "on", "closed"].includes(mode) ||
+    (waiting && (hitch || mode === "closed") && Date.now() - since > 24 * hour);
+  // Everything about backups is in one place, the window with the profile. The home
+  // page only speaks up when one is stuck, so that nobody relies on it in vain.
   function homeLine(mode, state) {
-    const { drive, folder, last, sure, problem } = state;
-    if (mode === "off")
-      return (
-        "<span>" +
-        T("論文和筆記只存在這個瀏覽器，還沒有備份。") +
-        "</span>" +
-        button.settings()
-      );
+    const { drive, folder, last, problem } = state;
     if (mode === "broken") return "<p>" + lost() + "</p>";
     if (mode === "asking")
       return "<p>" + question(state) + "</p>" + button.answers();
@@ -662,23 +616,23 @@ const AutoBackup = (() => {
         button.again() +
         (folder ? button.change() : "")
       );
-    if (drive) return driveLine(mode, state);
-    // Downloads can be hours apart, so changes may still be waiting for one.
-    const waiting = !folder && !working && state.waiting;
+    if (working)
+      return (
+        I(saving()) +
+        "<span>" +
+        (drive ? T("正在備份到 Google Drive…") + " " + stage : T("正在備份…")) +
+        "</span>"
+      );
     return (
-      (waiting ? "" : I(folder || sure > last?.time ? "check" : "download")) +
-      "<span>" +
-      (working
-        ? T("正在自動備份…")
-        : last
-          ? (folder ? T("上次自動備份：") : T("上次送出下載：")) +
-            when(last.time) +
-            (waiting ? T("，之後有新的變動") : "")
-          : waiting
-            ? T("已開啟自動備份，稍後會下載第一份")
-            : T("已開啟自動備份，匯入論文後就會開始")) +
-      "</span>" +
-      (waiting ? button.save("shelf-outline") : "")
+      "<p><strong>" +
+      T("有超過一天的變動還沒有備份。") +
+      "</strong>" +
+      (last
+        ? T("上次備份到 Google Drive：{0}", when(last.time))
+        : T("已連接 Google Drive")) +
+      (hitch ? T("。{0}", hitch) : "") +
+      "</p>" +
+      button.save()
     );
   }
   const lost = () =>
@@ -776,14 +730,18 @@ const AutoBackup = (() => {
     else if (mode === "asking") {
       text = question(state);
       main = button.answers();
-    } else if (last)
+    } else if (last) {
+      const facts = [
+        when(last.time),
+        Math.max(0.1, last.size / 1048576).toFixed(1),
+      ];
+      // Whether a download arrived is not known.
       text =
-        T(
-          "上次備份：{0} · {1} MB",
-          when(last.time),
-          Math.max(0.1, last.size / 1048576).toFixed(1),
-        ) + (waiting ? T("。{0}", T("有新的變動，稍後會自動備份。")) : "");
-    else
+        (folder
+          ? T("上次備份：{0} · {1} MB", ...facts)
+          : T("上次送出下載：{0} · {1} MB", ...facts)) +
+        (waiting ? T("。{0}", T("有新的變動，稍後會自動備份。")) : "");
+    } else
       text = waiting
         ? T("已開啟，稍後會存第一份備份。")
         : T("已開啟，匯入論文後就會開始備份。");
@@ -838,21 +796,22 @@ const AutoBackup = (() => {
       mode = "broken";
     }
     if (turn !== drawing) return;
-    // Google's window can only open at once when this is there before the click.
-    if (state.closed) Drive.prepare().catch(() => {});
     const line = $("#backupStatus"),
-      calm = ["off", "on", "closed"].includes(mode);
-    line.hidden = mode === "off" && !Shelf.contents().papers.length;
-    line.classList.toggle(
-      "needs-you",
-      !calm || (!working && (hitch || mode === "closed") && late(state)),
+      needed = stuck(mode, state);
+    // A backup that starts from here is followed until it is done.
+    if (!working) line.hidden = !needed;
+    line.innerHTML = line.hidden ? "" : homeLine(mode, state);
+    // Google's window can only open at once when this is there before the click.
+    if (state.closed && !line.hidden) Drive.prepare().catch(() => {});
+    // A small dot shows the way to the backups, also while a paper is open.
+    const waits = !working && (needed || mode === "closed"),
+      profile = $(".profile-btn");
+    profile.setAttribute(
+      "aria-label",
+      waits ? T("個人設定，備份需要你處理") : T("個人設定"),
     );
-    line.innerHTML = homeLine(mode, state);
-    // A small dot, also while a paper is open.
-    $(".profile-btn").classList.toggle(
-      "needs-backup",
-      !working && (mode === "closed" || !calm),
-    );
+    for (const button of [profile, $('[data-show="backup"]')])
+      button?.classList.toggle("needs-backup", waits);
     const own = $("#autoBackup"),
       others = $("#otherBackups");
     fill($("#driveBackup"), () => driveSettings(mode, state));

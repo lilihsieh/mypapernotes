@@ -501,14 +501,7 @@ const englishText = {
   "自動備份停住了。": "Automatic backup has stopped. ",
   "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「個人設定」的「備份」匯出一份備份檔。":
     "The browser cannot read or save the record of your backups. Your papers and notes have not changed. Reload the page, or export a backup file under “Profile” → “Backup”.",
-  "正在自動備份…": "Backing up…",
-  "上次自動備份：": "Last automatic backup: ",
-  "上次送出下載：": "Last download: ",
-  "，之後有新的變動": ", with new changes since then",
-  "已開啟自動備份，稍後會下載第一份":
-    "Automatic backup is on. The first file is downloaded soon",
-  "已開啟自動備份，匯入論文後就會開始":
-    "Automatic backup is on. It starts when you import a paper",
+  "個人設定，備份需要你處理": "Profile, your backup needs attention",
   "開啟後，論文、筆記或畫線有變動時，網站會自動下載一份完整備份到「下載項目」（Downloads），不用自己匯出。":
     "When this is on, the site downloads a complete backup to your Downloads folder whenever papers, notes or highlights change. You do not have to export anything yourself.",
   "瀏覽器會先問能不能從這個網站下載，請按「允許」（Allow）。":
@@ -524,6 +517,7 @@ const englishText = {
   "有新的變動，稍後會自動備份。":
     "There are new changes. They are backed up soon.",
   "上次備份：{0} · {1} MB": "Last backup: {0} · {1} MB",
+  "上次送出下載：{0} · {1} MB": "Last download: {0} · {1} MB",
   "。{0}": ". {0}",
   "已開啟，匯入論文後就會開始備份。":
     "Automatic backup is on. It starts when you import a paper.",
@@ -561,9 +555,6 @@ const englishText = {
   中斷連接: "Disconnect",
   "已中斷連接。備份都還在你的 Google Drive 裡。":
     "Disconnected. Your backups are still in your Google Drive.",
-  設定備份: "Set up a backup",
-  "論文和筆記只存在這個瀏覽器，還沒有備份。":
-    "Your papers and notes are only in this browser and are not backed up yet.",
   "上次備份到 Google Drive：{0}": "Last backup in Google Drive: {0}",
   "正在備份到 Google Drive…": "Backing up to Google Drive…",
   "已上傳 {0} / {1} 個 PDF": "{0} of {1} PDFs uploaded",

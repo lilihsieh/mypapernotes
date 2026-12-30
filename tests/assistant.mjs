@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
+import { settle } from "./settle.mjs";
 
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 const app = src("app");
@@ -204,11 +205,6 @@ export function desk(paper, { auto = "on", letters = [], answer } = {}) {
       place: null,
     },
   );
-  // Lets a job that waits for nothing but promises come to its end.
-  const settle = async () => {
-    for (let n = 0; n < 60; n++)
-      await new Promise((done) => setImmediate(done));
-  };
   return Object.assign(Object.create(api), {
     sent,
     toasts,

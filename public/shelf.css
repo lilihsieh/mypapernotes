@@ -1711,12 +1711,15 @@ dialog.shelf-dialog {
 
 #backupStatus {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  margin: -20px 0 22px;
+  gap: 10px;
+  margin: 0 0 26px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
   font-size: 14px;
-  color: var(--muted);
+  color: var(--g);
 }
 #backupStatus[hidden] {
   display: none;
@@ -1724,16 +1727,6 @@ dialog.shelf-dialog {
 #backupStatus svg.lucide {
   width: 16px;
   height: 16px;
-}
-#backupStatus.needs-you {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 10px;
-  margin: 0 0 26px;
-  padding: 14px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  color: var(--g);
 }
 #backupStatus p {
   flex: 1 1 320px;
@@ -1745,21 +1738,27 @@ dialog.shelf-dialog {
   padding: 9px 13px;
   min-height: 42px;
 }
-/* A dot on the profile button: something waits for a backup. */
+/* A dot on the profile button, and in its window on the part with the backups:
+   something waits there. */
 .profile-btn {
   position: relative;
 }
-.profile-btn.needs-backup::after {
+.profile-btn.needs-backup::after,
+.window-parts .needs-backup::before {
   content: "";
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: -3px;
+  right: -3px;
   width: 9px;
   height: 9px;
   border: 2px solid var(--paper);
   border-radius: 50%;
   background: #d98a1f;
   box-sizing: content-box;
+}
+.window-parts .needs-backup::before {
+  top: 9px;
+  right: -12px;
 }
 /* The profile, the backups and this device in one window. It keeps its place
    when another part is chosen. */
@@ -1893,9 +1892,5 @@ dialog.library-dialog {
 @media (max-width: 680px) {
   .shelf-actions button {
     flex-grow: 1;
-  }
-  #backupStatus:not(.needs-you) {
-    justify-content: flex-start;
-    margin: -8px 0 18px;
   }
 }

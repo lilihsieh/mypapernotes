@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { load as language } from "./language.mjs";
 import { memory, rows } from "./database.mjs";
 import { google } from "./google.mjs";
+import { settle as quiet } from "./settle.mjs";
 const src = (name) =>
   readFileSync("public/" + name + ".js", "utf8")
     // The name of the website at Google only has to be there.
@@ -43,6 +44,8 @@ async function site({
       dataset: {},
       children: [],
       isConnected: true,
+      attributes: {},
+      setAttribute: (key, value) => (node(name).attributes[key] = value),
       classes: new Set(),
       classList: {
         toggle: (word, on) =>
@@ -137,9 +140,7 @@ async function site({
         get db() { return db; },
       };`,
   )(...Object.values(scopeOf));
-  const settle = async () => {
-    for (let n = 0; n < 200; n++) await new Promise((go) => setImmediate(go));
-  };
+  const settle = () => quiet(200);
   await page.open();
   page.AutoBackup.init();
   page.LibraryTools.view("backup");
@@ -163,9 +164,25 @@ async function site({
       for (const [key, value] of Object.entries(values))
         state().rows.set(key, value);
     },
-    line: () => node("#backupStatus").innerHTML,
+    // What the home page says about backups, if anything.
+    line: () => {
+      const { hidden, innerHTML } = node("#backupStatus");
+      assert.equal(hidden, !innerHTML);
+      return hidden ? null : innerHTML;
+    },
     panel: () => node("#driveBackup p").innerHTML,
-    dot: () => node(".profile-btn").classes.has("needs-backup"),
+    // The dot is on the profile button and on the part with the backups.
+    dot: () => {
+      const [profile, part] = [".profile-btn", '[data-show="backup"]'].map(
+        (name) => node(name).classes.has("needs-backup"),
+      );
+      assert.equal(profile, part);
+      assert.equal(
+        /備份|backup/.test(node(".profile-btn").attributes["aria-label"]),
+        profile,
+      );
+      return profile;
+    },
     async do(work) {
       await work();
       await settle();
@@ -213,6 +230,17 @@ async function save(page, docs, more = {}, pass) {
   return steps;
 }
 const pass = () => ({ token: "pass", until: Date.now() + hour });
+// What the home page says while a backup is under way.
+function during(page) {
+  const { save } = page.Drive,
+    seen = [];
+  page.Drive.save = async (...what) => {
+    await save(...what);
+    await page.settle();
+    seen.push(page.line());
+  };
+  return seen;
+}
 const failed = (work) =>
   work.then(
     () => assert.fail("This should have failed."),
@@ -643,10 +671,7 @@ async function stored(page, device = 0) {
 }
 test("Connecting Google Drive takes one click, and the first backup follows at once", async () => {
   const page = await site();
-  assert.equal(page.node("#backupStatus").hidden, true, "nothing to lose yet");
   await add(page, noted(1, "vorher"));
-  assert.match(page.line(), /還沒有備份.*<設定備份>/);
-  assert.equal(page.node("#backupStatus").hidden, false);
   assert.match(page.panel(), /備份到你自己的 Google Drive/);
   assert.match(
     page.node("#driveBackup div").innerHTML,
@@ -655,7 +680,6 @@ test("Connecting Google Drive takes one click, and the first backup follows at o
   await page.do(page.AutoBackup.connect);
   assert.equal(page.windows.length, 1);
   assert.deepEqual(await stored(page), ["vorher"]);
-  assert.match(page.line(), /^\[check\].*上次備份到 Google Drive：今天/);
   assert.match(
     page.panel(),
     /上次備份：今天.*共 1 篇.*帳號：reader@example\.com/,
@@ -676,6 +700,26 @@ test("Connecting Google Drive takes one click, and the first backup follows at o
   assert.deepEqual(await stored(page), ["vorher", "nachher"]);
   assert.equal(page.windows.length, 1);
 });
+test("The home page says nothing about backups, whether there are any or not", async () => {
+  const page = await site();
+  assert.equal(page.line(), null);
+  await add(page, noted(1, "一"));
+  assert.equal(page.line(), null);
+  assert.equal(page.dot(), false);
+  await page.do(page.AutoBackup.connect);
+  assert.match(page.panel(), /上次備份：今天/);
+  assert.equal(page.line(), null);
+  // The next backup comes by itself, and nobody has to follow it.
+  await write(page, 1, "二");
+  assert.match(page.panel(), /有新的變動，稍後會自動備份/);
+  const seen = during(page);
+  page.set({ tried: null, latest: 0 });
+  await page.next();
+  assert.deepEqual(await stored(page), ["二"]);
+  assert.deepEqual(seen, [null]);
+  assert.equal(page.line(), null);
+  assert.equal(page.dot(), false);
+});
 test("Without a name for the website at Google, nothing about Google Drive shows up", async () => {
   const page = await site({ offered: false }),
     bare = await site();
@@ -689,38 +733,45 @@ test("Without a name for the website at Google, nothing about Google Drive shows
     bare.shown.join(""),
     /id="driveBackup".*其他備份方式.*從檔案還原/,
   );
-  assert.match(page.line(), /還沒有備份.*<設定備份>/);
 });
 test("When the permission has ended, changes wait for one click", async () => {
-  const page = await connected({}, noted(1, "一"));
+  const page = await connected({}, noted(1, "一")),
+    { prepare } = page.Drive;
+  let loaded = 0;
+  page.Drive.prepare = () => (loaded++, prepare());
   page.set({ pass: { token: "pass", until: Date.now() - 1 } });
   // Nothing has changed, so nothing is asked for.
   await page.do(page.AutoBackup.draw);
-  assert.match(page.line(), /^\[check\]/);
   assert.equal(page.dot(), false);
   await write(page, 1, "一", "二");
   assert.equal(page.planned(), undefined);
-  assert.match(
-    page.line(),
-    /上次備份到 Google Drive：今天.*之後有新的變動.*<立即備份>/,
-  );
-  assert.doesNotMatch(page.line(), /\[check\]/);
   assert.equal(page.dot(), true);
+  assert.equal(page.line(), null);
   assert.deepEqual(await stored(page), ["一"]);
   assert.match(page.panel(), /之後有新的變動，請按「立即備份」/);
-  assert.equal(page.node("#backupStatus").classes.has("needs-you"), false);
-  // After a day it is said more clearly.
+  // Google is only asked for its window where there is a button for it.
+  assert.equal(loaded, 0);
+  // After a day the home page says it as well.
   page.set({ since: Date.now() - 25 * hour });
   await page.do(page.AutoBackup.draw);
-  assert.match(page.line(), /有超過一天的變動還沒有備份/);
-  assert.equal(page.node("#backupStatus").classes.has("needs-you"), true);
+  assert.match(
+    page.line(),
+    /有超過一天的變動還沒有備份。.*上次備份到 Google Drive：今天.*<立即備份>/,
+  );
+  assert.equal(page.dot(), true);
+  assert.equal(loaded, 1);
+  // Its button starts the backup, and the line stays until that is done.
+  const seen = during(page);
   await page.do(page.AutoBackup.save);
+  assert.equal(seen.length, 1);
+  assert.match(seen[0], /正在備份到 Google Drive…/);
+  assert.doesNotMatch(seen[0], /<立即備份>/);
   // Google knows the account and does not ask again.
   assert.equal(page.windows.length, 2);
   assert.equal(page.windows[1].login_hint, "reader@example.com");
   assert.deepEqual(await stored(page), ["一", "二"]);
   assert.equal(page.dot(), false);
-  assert.match(page.line(), /^\[check\]/);
+  assert.equal(page.line(), null);
   assert.equal(page.messages.at(-1), "備份完成。");
 });
 test("A permission that Google has withdrawn is noticed, and the change is kept for later", async () => {
@@ -761,7 +812,7 @@ test("Closing Google's window or refusing changes nothing", async () => {
     await page.do(page.AutoBackup.connect);
     assert.match(page.messages.at(-1), message);
     assert.equal(page.state().drive, undefined);
-    assert.match(page.line(), /還沒有備份/);
+    assert.match(page.panel(), /備份到你自己的 Google Drive/);
   }
 });
 test("Without a connection a backup waits, and is made as soon as there is one", async () => {
@@ -770,13 +821,21 @@ test("Without a connection a backup waits, and is made as soon as there is one",
   page.drive.instead = () => null;
   page.set({ tried: null, latest: 0 });
   await page.next();
-  assert.match(page.line(), /之後有新的變動。連不到 Google Drive.*<立即備份>/);
+  assert.match(page.panel(), /上次備份：今天.*連不到 Google Drive/);
   assert.equal(page.state().problem, "", "this passes by itself");
   assert.ok(page.planned());
+  assert.equal(page.line(), null);
+  assert.equal(page.dot(), false);
+  // Not if it takes longer than a day.
+  page.set({ since: Date.now() - 25 * hour });
+  await page.do(page.AutoBackup.draw);
+  assert.match(page.line(), /有超過一天.*。連不到 Google Drive.*<立即備份>/);
+  assert.equal(page.dot(), true);
   page.drive.instead = () => undefined;
   page.set({ tried: null, latest: 0 });
   await page.next();
-  assert.match(page.line(), /^\[check\]/);
+  assert.equal(page.line(), null);
+  assert.equal(page.dot(), false);
   assert.deepEqual(await stored(page), ["二"]);
 });
 test("What only the reader can put right is shown until it works again", async () => {
@@ -791,7 +850,7 @@ test("What only the reader can put right is shown until it works again", async (
   assert.equal(page.planned(), undefined);
   page.drive.room = Infinity;
   await page.do(page.AutoBackup.save);
-  assert.match(page.line(), /^\[check\]/);
+  assert.equal(page.line(), null);
   assert.equal(page.dot(), false);
 });
 test("An empty library never replaces a backup, and a new device is offered a restore", async () => {
@@ -881,7 +940,8 @@ test("Leaving Google Drive keeps the backups, and coming back goes on with them"
   assert.match(page.messages.at(-1), /備份都還在你的 Google Drive 裡/);
   assert.deepEqual(page.state(), { device });
   assert.equal(page.drive.of("pdf").length, 1);
-  assert.match(page.line(), /還沒有備份/);
+  assert.match(page.panel(), /備份到你自己的 Google Drive/);
+  assert.equal(page.line(), null);
   await page.do(page.AutoBackup.connect);
   assert.equal(page.drive.of("notes").length, 1);
   assert.equal(page.state().device, device);
@@ -896,6 +956,12 @@ test("In English, the files and the messages about Google Drive are English", as
   const page = await connected({ texts: language("en") }, paper(1));
   assert.match(page.drive.of("folder")[0].name, /^[\x20-\x7e]+$/);
   assert.match(page.drive.of("notes")[0].name, /^[\x20-\x7e]+$/);
+  // As well as what the home page says when a backup is stuck.
+  page.set({ pass: null });
+  await write(page, 1, "Later");
+  page.set({ since: Date.now() - 25 * hour });
+  await page.do(page.AutoBackup.draw);
+  assert.equal(page.dot(), true);
   assert.match(page.line(), /Google Drive/);
   assert.doesNotMatch(page.line() + page.panel(), /[\u3400-\u9fff]/);
 });

@@ -3,13 +3,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
 import { between } from "./assistant.mjs";
+import { settle } from "./settle.mjs";
 
 const source = readFileSync("public/paper-file.js", "utf8"),
   tool = 'await import("./pdf.min.mjs")';
 assert.ok(source.includes(tool));
-const settle = async () => {
-  for (let n = 0; n < 20; n++) await new Promise((done) => setImmediate(done));
-};
 // A library for PDFs that counts what was opened and released. A test decides
 // when a file is ready, or that it is damaged.
 function shelf(fetch, FontSigns, FontShapes) {
@@ -92,7 +90,11 @@ test("Papers that open and close quickly leave no PDF behind", async () => {
     await Promise.all(works),
     works.map((_, n) => "p" + n),
   );
-  assert.deepEqual(destroyed(opened), [...Array(11).fill(1), 0]);
+  // Only the last one stays. The files may have been read in another order.
+  assert.deepEqual(
+    opened.map(({ name, destroyed }) => name + " " + destroyed).sort(),
+    works.map((_, n) => "p" + n + (n === 11 ? " 0" : " 1")).sort(),
+  );
   PaperFile.close();
   PaperFile.close();
   assert.deepEqual(destroyed(opened), Array(12).fill(1));
