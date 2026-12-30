@@ -20,6 +20,8 @@ const T = (text, ...values) =>
         : values[n],
   );
 T.locale = english ? "en-US" : "zh-TW";
+// The privacy policy and the terms have both languages on one page.
+T.place = (page) => page + (english ? "#english" : "");
 // Browsers and stored papers have messages of their own, in any language. Only a
 // text from here, in the language of the page, is fit to be shown.
 T.known = (message) => {
@@ -48,6 +50,8 @@ T.page = () => {
     other.lang = "zh-Hant";
     other.title = "切換成中文";
     other.textContent = "中文";
+    for (const link of document.querySelectorAll(".shelf-footer a"))
+      link.setAttribute("href", T.place(link.getAttribute("href")));
   }
   document.documentElement.classList.remove("translating");
 };

@@ -14,6 +14,7 @@ const others = [
   "english.js",
   "language.js",
   "outline.js",
+  "page-parts.js",
   "evidence.js",
   "sw.js",
 ];
@@ -133,6 +134,12 @@ test("The page says which language it is in, and waits for the English texts", (
     assert.equal(page.documentElement.lang, "zh-Hant");
     assert.equal(classes.size, 0);
     assert.equal(english, false);
+  }
+  // The privacy policy and the terms open in the same language.
+  for (const name of ["privacy.html", "terms.html"]) {
+    assert.equal(chinese.T.place(name), name);
+    assert.equal(english.T.place(name), name + "#english");
+    assert.match(read(name), /<article id="english" lang="en">/);
   }
   // The texts have to be there before the page and before every other script.
   const order = [

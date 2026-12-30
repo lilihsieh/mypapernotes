@@ -1,11 +1,12 @@
-// Automatic backups, the way Word does it. Desktop Chrome and Edge let a website
-// write into a folder: a complete backup file appears there shortly after
-// papers or notes change, and old ones are cleared away. Safari and Firefox do
-// not allow that, but a website may start a download. There, a complete backup
-// arrives in Downloads when the reader takes a break. A website never learns
-// whether a download arrived, so the reader is asked now and then. The settings
-// live in a small database of their own, so the papers' database never has to
-// change.
+// Automatic backups, the way Word does it. They go to one of three places. Google
+// Drive (drive.js) works in every browser, but Google wants a click about once an
+// hour. Desktop Chrome and Edge also let a website write into a folder: a complete
+// backup file appears there shortly after papers or notes change, and old ones are
+// cleared away. Safari and Firefox do not allow that, but a website may start a
+// download. There, a complete backup arrives in Downloads when the reader takes a
+// break. A website never learns whether a download arrived, so the reader is asked
+// now and then. The settings live in a small database of their own, so the papers'
+// database never has to change.
 const AutoBackup = (() => {
   const folders = typeof window.showDirectoryPicker === "function",
     access = { mode: "readwrite" },
@@ -35,8 +36,14 @@ const AutoBackup = (() => {
     timer,
     working = 0,
     drawing = 0,
-    refocus = false,
-    broken = false;
+    refocus = null,
+    broken = false,
+    // The account and the permission of Google Drive, as they were stored last. A
+    // click has to know them at once.
+    cloud = null,
+    // How far a backup in Drive is, and why the last one has to wait.
+    stage = "",
+    hitch = "";
   // One backup at a time, also when the website is open in several tabs.
   const alone = (work) => navigator.locks.request("margin-auto-backup", work);
 
@@ -69,20 +76,27 @@ const AutoBackup = (() => {
     const state = Object.fromEntries(
         keys.result.map((k, i) => [k, values.result[i]]),
       ),
-      { folder, downloads, change, kept, copied, last, sure } = state,
+      { drive, pass, folder, downloads } = state,
+      { change, kept, copied, last, sure } = state,
       version = db ? await Catalog.version(db) : copied;
+    cloud = drive ? { ...drive, pass } : null;
     return {
       ...state,
-      on: !!(folder || downloads),
+      on: !!(drive || folder || downloads),
+      // Google's permission is needed again before anything can be stored.
+      closed: !!drive && !Drive.valid(pass),
       // The papers' database marks every change itself, together with the change.
       // So one is never missed here, even when the page closed right after it.
       waiting: change !== kept || version !== copied,
-      asking: !folder && !!last && !(last.time - sure < trust),
+      asking: !drive && !folder && !!last && !(last.time - sure < trust),
     };
   }
+  // What has no value any more is removed.
   async function put(values) {
     await transact("readwrite", (state) => {
-      for (const [key, value] of Object.entries(values)) state.put(value, key);
+      for (const [key, value] of Object.entries(values))
+        if (value === undefined) state.delete(key);
+        else state.put(value, key);
     });
     broken = false;
   }
@@ -90,11 +104,11 @@ const AutoBackup = (() => {
   // Milliseconds until the next automatic backup. A time in the future means
   // that the computer's clock was set back, so it no longer counts.
   function wait(
-    { folder, since = 0, latest = 0, tried },
+    { drive, folder, since = 0, latest = 0, tried },
     hidden,
     now = Date.now(),
   ) {
-    const pace = folder ? often : seldom,
+    const pace = drive || folder ? often : seldom,
       left = (time, delay) => (time > now ? 0 : time + delay - now);
     return Math.max(
       0,
@@ -198,12 +212,16 @@ const AutoBackup = (() => {
 
   async function backup(manual) {
     const state = await read(),
-      { folder, files = [], change, latest = 0, last } = state,
+      { drive, pass, device, folder, files = [] } = state,
+      { change, latest = 0, last } = state,
       now = Date.now();
     if (!state.on) return "current";
     if (!manual && (!state.waiting || wait(state, document.hidden)))
       return "current";
-    if (folder && (await folder.queryPermission(access)) !== "granted")
+    if (
+      state.closed ||
+      (folder && (await folder.queryPermission(access)) !== "granted")
+    )
       return "paused";
     // Noted first, so a backup that crashes the page is not repeated at once.
     await put({ since: now, tried: { time: now, size: last?.size || 0 } });
@@ -215,7 +233,17 @@ const AutoBackup = (() => {
     }
     const { blob } = await MarginBackup.create(data),
       time = clock(new Date(), "");
-    if (folder)
+    if (drive)
+      await Drive.save(
+        pass,
+        blob,
+        { device, label: Drive.label(navigator), day: today(), time: now },
+        (done, all) => {
+          stage = all ? T("已上傳 {0} / {1} 個 PDF", done, all) : "";
+          draw();
+        },
+      );
+    else if (folder)
       await put({
         files: await store(folder, files, blob, today(), time, (files) =>
           put({ files }),
@@ -225,15 +253,21 @@ const AutoBackup = (() => {
     await put({
       kept: change,
       copied: data.version,
-      last: { time: Date.now(), size: blob.size },
+      last: {
+        time: Date.now(),
+        size: blob.size,
+        papers: data.docs.length,
+      },
       // The gap counts from the newest change in this backup, so catching up on
       // an earlier visit does not hold back the work of this one.
       tried: { time: latest, size: blob.size },
       problem: "",
     });
-    return folder ? "saved" : "downloaded";
+    return drive || folder ? "saved" : "downloaded";
   }
   async function explain(error, folder) {
+    // Google Drive says itself what is wrong.
+    if (error.code && T.known(error.message)) return error.message;
     if (error.name === "BadBackup")
       return T(
         "{0}這份備份會無法還原，所以這次沒有存檔。之前的備份都還在。請重新打開瀏覽器再試。",
@@ -257,35 +291,124 @@ const AutoBackup = (() => {
     if (!problem && !Shelf.isHome())
       toast(T("自動備份沒有成功，請回首頁查看。"));
   }
+  // Most problems need the reader. A few of them pass by themselves.
+  async function trouble(error) {
+    try {
+      if (error.code === "PASS") {
+        await put({ pass: null });
+        return "paused";
+      }
+      if (error.code === "AGAIN") {
+        await put({ tried: null });
+        return "later";
+      }
+      if (["OFFLINE", "BUSY"].includes(error.code)) {
+        hitch = error.message;
+        return "later";
+      }
+      await report(error);
+    } catch {
+      broken = true;
+    }
+    return "failed";
+  }
   async function run(manual = false) {
     clearTimeout(timer);
     if (!db) return (timer = setTimeout(run, 1000));
     working++;
+    hitch = stage = "";
     draw();
-    let result = "failed";
-    try {
-      result = await alone(() => backup(manual));
-    } catch (error) {
-      await report(error).catch(() => (broken = true));
-    }
+    const result = await alone(() => backup(manual)).catch(trouble);
     working--;
     draw();
     if (result === "downloaded") toast(T("正在下載備份檔。"));
     if (manual && result === "saved") toast(T("備份完成。"));
     if (manual && result === "empty") toast(T("還沒有論文可以備份。"));
+    if (manual && hitch) toast(hitch);
     // After a failure, wait for the next change, the next visit or the button.
     if (result !== "failed" && result !== "paused") plan().catch(() => {});
   }
   // Behind a button, which may be clicked twice.
   async function save() {
-    if (!working) await run(true);
+    if (working) return;
+    if (cloud)
+      try {
+        await permit();
+      } catch (error) {
+        return refused(error);
+      }
+    await run(true);
+  }
+
+  // ---- Google Drive
+  function refused(error) {
+    const { message } = error;
+    toast(
+      T.known(message) ? message : T("沒有連接到 Google Drive，請再試一次。"),
+    );
+    draw();
+  }
+  // Google's permission, which lasts for about an hour. Without a valid one its
+  // window opens. Browsers only allow that in the click itself, so nothing is
+  // looked up before.
+  function permit() {
+    if (Drive.valid(cloud?.pass)) return Promise.resolve(cloud.pass);
+    return Drive.sign(cloud?.email).then(async (pass) => {
+      // It may be another account than before.
+      await put({ pass, drive: { email: await Drive.account(pass) } });
+      await read();
+      return pass;
+    });
+  }
+  // The first backup follows at once. It takes the place of the automatic backups
+  // on this computer, and their files stay.
+  async function connect() {
+    if (working) return;
+    try {
+      const pass = await Drive.sign(),
+        email = await Drive.account(pass),
+        { device = crypto.randomUUID() } = await read();
+      await alone(() =>
+        put({
+          drive: { email },
+          pass,
+          device,
+          folder: undefined,
+          downloads: undefined,
+          files: undefined,
+          last: undefined,
+          tried: null,
+          problem: "",
+          change: crypto.randomUUID(),
+        }),
+      );
+    } catch (error) {
+      return refused(error);
+    }
+    toast(T("已連接 Google Drive。"));
+    // On a new device there is nothing to back up yet, but maybe to restore.
+    if (Shelf.contents().papers.length) return run(true);
+    await draw();
+    await LibraryTools.showDrive();
+  }
+  // For something else in Drive that the reader asks for with a click.
+  async function withDrive(work) {
+    const pass = await permit();
+    try {
+      return await work(pass);
+    } catch (error) {
+      if (error.code !== "PASS") throw error;
+      await put({ pass: null });
+      await read();
+      throw Error(T("Google 的授權時間到了，請再按一次。"));
+    }
   }
   async function plan() {
     clearTimeout(timer);
     if (!db) return (timer = setTimeout(plan, 1000));
     const state = await read();
     clearTimeout(timer);
-    if (!state.on || !state.waiting) return;
+    if (!state.on || !state.waiting || state.closed) return;
     // Never at once, because the page may just be opening or closing.
     timer = setTimeout(run, Math.max(5000, wait(state, document.hidden)));
   }
@@ -352,7 +475,7 @@ const AutoBackup = (() => {
     if (working) return;
     await put({ sure: yes ? Date.now() : 0 }).catch(() => (broken = true));
     if (yes) return draw();
-    if (!$("#autoBackup")) LibraryTools.view();
+    if (!$("#autoBackup")) LibraryTools.view("backup");
     await run(true);
   }
   // Chrome only shows its question in response to a click.
@@ -365,8 +488,20 @@ const AutoBackup = (() => {
   }
   async function stop() {
     clearTimeout(timer);
-    await alone(() => transact("readwrite", (state) => state.clear()));
-    toast(T("已關閉自動備份，存好的備份檔會留著。"));
+    const { drive, device } = await read().catch(() => ({}));
+    await alone(() =>
+      transact("readwrite", (state) => {
+        state.clear();
+        // The files in Drive still belong to this browser.
+        if (device) state.put(device, "device");
+      }),
+    );
+    hitch = "";
+    toast(
+      drive
+        ? T("已中斷連接。備份都還在你的 Google Drive 裡。")
+        : T("已關閉自動備份，存好的備份檔會留著。"),
+    );
     draw();
   }
 
@@ -390,18 +525,41 @@ const AutoBackup = (() => {
       clock(date, ":")
     );
   };
+  const saving = () => (cloud ? "cloud-upload" : "download");
   const button = {
     choose: () =>
       B("folder", T("選擇備份資料夾"), "AutoBackup.choose()", "green"),
     start: () =>
       B("download", T("開啟自動備份"), "AutoBackup.start()", "green"),
     save: (style = "green") =>
-      B("download", T("立即備份"), "AutoBackup.save()", style),
-    again: () => B("download", T("再試一次"), "AutoBackup.save()", "green"),
+      B(saving(), T("立即備份"), "AutoBackup.save()", style),
+    again: () => B(saving(), T("再試一次"), "AutoBackup.save()", "green"),
     resume: () => B("check", T("繼續自動備份"), "AutoBackup.resume()", "green"),
     change: () =>
       B("folder", T("換資料夾"), "AutoBackup.choose()", "shelf-outline"),
     stop: () => B("x", T("關閉自動備份"), "AutoBackup.stop()", "shelf-outline"),
+    connect: () =>
+      B(
+        "cloud-upload",
+        T("連接 Google Drive"),
+        "AutoBackup.connect()",
+        "green",
+      ),
+    fetch: () =>
+      B(
+        "cloud-download",
+        T("從 Google Drive 還原"),
+        "LibraryTools.showDrive()",
+        "shelf-outline",
+      ),
+    leave: () => B("x", T("中斷連接"), "AutoBackup.stop()", "shelf-outline"),
+    settings: () =>
+      B(
+        "settings-2",
+        T("設定備份"),
+        "LibraryTools.view('backup')",
+        "shelf-outline",
+      ),
     answers: () =>
       B("check", T("有，收到了"), "AutoBackup.arrived(true)", "green") +
       B(
@@ -442,9 +600,53 @@ const AutoBackup = (() => {
       E(folder.name),
       always,
     );
+  // Changes that wait for a day are worth a second look.
+  const late = ({ waiting, since }) =>
+    waiting && Date.now() - since > 24 * hour;
+  function driveLine(mode, state) {
+    const { last, waiting } = state,
+      before = last
+        ? T("上次備份到 Google Drive：{0}", when(last.time))
+        : T("已連接 Google Drive"),
+      stuck = waiting && (hitch || mode === "closed");
+    if (working)
+      return (
+        I("cloud-upload") +
+        "<span>" +
+        T("正在備份到 Google Drive…") +
+        " " +
+        stage +
+        "</span>"
+      );
+    if (stuck && late(state))
+      return (
+        "<p><strong>" +
+        T("有超過一天的變動還沒有備份。") +
+        "</strong>" +
+        before +
+        (hitch ? T("。{0}", hitch) : "") +
+        "</p>" +
+        button.save()
+      );
+    return (
+      (stuck ? "" : I("check")) +
+      "<span>" +
+      before +
+      (stuck ? T("，之後有新的變動") + (hitch ? T("。{0}", hitch) : "") : "") +
+      "</span>" +
+      (stuck ? button.save("shelf-outline") : "")
+    );
+  }
   // The home page stays quiet unless the backup needs the reader.
   function homeLine(mode, state) {
-    const { folder, last, sure, problem } = state;
+    const { drive, folder, last, sure, problem } = state;
+    if (mode === "off")
+      return (
+        "<span>" +
+        T("論文和筆記只存在這個瀏覽器，還沒有備份。") +
+        "</span>" +
+        button.settings()
+      );
     if (mode === "broken") return "<p>" + lost() + "</p>";
     if (mode === "asking")
       return "<p>" + question(state) + "</p>" + button.answers();
@@ -460,6 +662,7 @@ const AutoBackup = (() => {
         button.again() +
         (folder ? button.change() : "")
       );
+    if (drive) return driveLine(mode, state);
     // Downloads can be hours apart, so changes may still be waiting for one.
     const waiting = !folder && !working && state.waiting;
     return (
@@ -483,8 +686,56 @@ const AutoBackup = (() => {
     T("自動備份停住了。") +
     "</strong>" +
     T(
-      "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「備份與設定」匯出一份備份。",
+      "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「個人設定」的「備份」匯出一份備份檔。",
     );
+  function driveSettings(mode, state) {
+    const { drive, last, problem, waiting } = state;
+    if (!drive)
+      return [
+        T(
+          "把所有論文、筆記和畫線備份到你自己的 Google Drive。換電腦，或瀏覽器裡的資料不見了，都可以從那裡還原。",
+        ),
+        button.connect(),
+        T(
+          "會打開 Google 的視窗，請選擇帳號並按「允許」。網站只看得到自己放進去的檔案，看不到你 Drive 裡的其他東西。檔案直接存進你的 Drive，不經過其他伺服器。",
+        ) +
+          '<br><a href="' +
+          T.place("privacy.html") +
+          '" target="_blank" rel="noopener">' +
+          T("隱私權政策") +
+          "</a>",
+      ];
+    const failed = mode === "failed";
+    let text = failed
+      ? "<strong>" +
+        T("上次沒有備份成功。") +
+        "</strong>" +
+        E(T.known(problem) ? problem : "")
+      : working
+        ? T("正在備份到 Google Drive…") + " " + stage
+        : last
+          ? T("上次備份：{0}，共 {1} 篇論文。", when(last.time), last.papers)
+          : T("還沒有備份。");
+    if (!failed && !working && waiting)
+      text += hitch
+        ? hitch
+        : mode === "closed"
+          ? T("之後有新的變動，請按「立即備份」。")
+          : T("有新的變動，稍後會自動備份。");
+    return [
+      text + (drive.email ? "<br>" + T("帳號：{0}", E(drive.email)) : ""),
+      (failed ? button.again() : button.save()) +
+        button.fetch() +
+        button.leave(),
+      T(
+        "存在 Google Drive 的「My Paper Notes 備份」資料夾：每篇 PDF 一份，筆記每天一份，保留最近 14 天。網站開著時，有變動就會自動備份。Google 每次只授權約一小時，時間到了之後，要再按一次「立即備份」。",
+      ) +
+        "<br>" +
+        T(
+          "在這裡刪除論文後，它的 PDF 仍會留在 Drive 裡，不需要時可以自己刪除。",
+        ),
+    ];
+  }
   function settings(mode, state) {
     const { folder, last, problem, waiting } = state;
     if (mode === "broken") return [lost(), "", ""];
@@ -557,7 +808,7 @@ const AutoBackup = (() => {
       text,
       main + button.change() + button.stop(),
       T(
-        "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「還原備份」，選日期最新的檔案。",
+        "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「從檔案還原」，選日期最新的檔案。",
         E(folder.name),
         keep,
       ),
@@ -580,36 +831,60 @@ const AutoBackup = (() => {
                 ? "broken"
                 : state.asking && !working
                   ? "asking"
-                  : "on";
+                  : state.closed && state.waiting
+                    ? "closed"
+                    : "on";
     } catch {
       mode = "broken";
     }
     if (turn !== drawing) return;
+    // Google's window can only open at once when this is there before the click.
+    if (state.closed) Drive.prepare().catch(() => {});
     const line = $("#backupStatus"),
-      box = $("#autoBackup");
-    line.hidden = mode === "off";
-    line.classList.toggle("needs-you", !["off", "on"].includes(mode));
-    line.innerHTML = mode === "off" ? "" : homeLine(mode, state);
+      calm = ["off", "on", "closed"].includes(mode);
+    line.hidden = mode === "off" && !Shelf.contents().papers.length;
+    line.classList.toggle(
+      "needs-you",
+      !calm || (!working && (hitch || mode === "closed") && late(state)),
+    );
+    line.innerHTML = homeLine(mode, state);
+    // A small dot, also while a paper is open.
+    $(".profile-btn").classList.toggle(
+      "needs-backup",
+      !working && (mode === "closed" || !calm),
+    );
+    const own = $("#autoBackup"),
+      others = $("#otherBackups");
+    fill($("#driveBackup"), () => driveSettings(mode, state));
+    // Drive takes the place of the automatic backup on this computer.
+    if (own) own.hidden = !!state.drive;
+    if (!state.drive) fill(own, () => settings(mode, state));
+    if (others && !others.dataset.seen) {
+      others.dataset.seen = "yes";
+      others.open = !!state.on && !state.drive;
+    }
+  }
+  function fill(box, content) {
     if (!box) return;
-    const [text, buttons, note] = settings(mode, state),
+    const [text, buttons, note] = content(),
       actions = box.querySelector("div"),
       active = document.activeElement;
-    refocus =
-      actions.contains(active) ||
-      (refocus && (active === d || active === document.body));
+    if (actions.contains(active)) refocus = box.id;
+    else if (active !== d && active !== document.body) refocus = null;
     box.querySelector("p").innerHTML = text;
     actions.innerHTML = buttons;
     actions.hidden = !buttons;
     box.querySelector("small").innerHTML = note;
     for (const b of actions.children) b.disabled = !!working;
-    if (refocus && !working) {
+    if (refocus === box.id && !working) {
       actions.querySelector("button")?.focus();
-      refocus = false;
+      refocus = null;
     }
   }
   function init() {
     draw();
     Catalog.onChange(changed);
+    window.addEventListener("online", () => plan().catch(() => {}));
     document.addEventListener("visibilitychange", () => {
       // Another tab may have saved a backup in the meantime.
       if (!document.hidden) draw();
@@ -618,6 +893,8 @@ const AutoBackup = (() => {
     plan().catch(() => {});
   }
   return {
+    connect,
+    withDrive,
     choose,
     start,
     resume,
@@ -629,6 +906,7 @@ const AutoBackup = (() => {
     init,
     store,
     wait,
+    when,
   };
 })();
 queueMicrotask(AutoBackup.init);

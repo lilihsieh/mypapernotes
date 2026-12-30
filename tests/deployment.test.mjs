@@ -153,6 +153,42 @@ test("The page carries the Mac reader's security policy, because GitHub Pages ca
       ),
   );
 });
+test("The privacy policy is on the home page and names everyone who gets something from the browser", () => {
+  const [html, page, drive] = ["index.html", "privacy.html", "drive.js"].map(
+      (name) => readFileSync("public/" + name, "utf8"),
+    ),
+    // Chinese and English
+    versions = page
+      .replace(/\s+/g, " ")
+      .split(/(?=<article)/)
+      .slice(1);
+  for (const name of ["privacy", "terms"])
+    assert.match(html, RegExp('<a\\s[^>]*href="' + name + '\\.html"'));
+  assert.equal(versions.length, 2);
+  const names = {
+    "accounts.google.com": "Google Drive",
+    "www.googleapis.com": "Google Drive",
+    "generativelanguage.googleapis.com": "Gemini",
+    "api.openalex.org": "OpenAlex",
+    "api.semanticscholar.org": "Semantic Scholar",
+    "api.crossref.org": "Crossref",
+    "arxiv.org": "arXiv",
+  };
+  const [, rule] = html.match(
+    /http-equiv="Content-Security-Policy"\s+content="([^"]+)"/,
+  );
+  for (const [, host] of rule.matchAll(/https:\/\/([^\s/;]+)/g)) {
+    assert.ok(names[host], "public/privacy.html does not cover " + host);
+    for (const text of versions) assert.ok(text.includes(names[host]), host);
+  }
+  const permissions = [
+    ...drive.matchAll(/googleapis\.com\/auth\/([\w.]+)/g),
+  ].map(([, name]) => name);
+  assert.ok(permissions.length);
+  for (const name of permissions)
+    for (const text of versions)
+      assert.ok(text.includes("<code>" + name + "</code>"), name);
+});
 test("The Mac reader only serves its own resources on the loopback address", async () => {
   for (const path of [
     "/package.json",

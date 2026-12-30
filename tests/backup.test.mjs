@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import "./language.mjs";
+import { memory } from "./database.mjs";
 const load = (path, name, scope = {}) =>
   Function(
     ...Object.keys(scope),
@@ -9,10 +10,17 @@ const load = (path, name, scope = {}) =>
   )(...Object.values(scope));
 const Catalog = load("public/catalog.js", "Catalog"),
   Records = load("public/records.js", "Records"),
+  PaperOutline = load("public/outline.js", "PaperOutline"),
+  Annotations = load("public/annotations.js", "Annotations", { PaperOutline }),
+  Versions = load("public/versions.js", "Versions", {
+    PaperOutline,
+    Annotations,
+  }),
   preferences = new Map(),
   backup = load("public/backup.js", "MarginBackup", {
     Catalog,
     Records,
+    Versions,
     readPreference: (key) => preferences.get(key) ?? null,
   });
 const source = { i: 0, s: 0, t: "Example" },
@@ -371,4 +379,320 @@ test("Damaged or unknown extras are left out, and the papers are restored all th
         .extras,
       [],
     );
+});
+
+test("A backup can be taken apart into its notes and PDFs, and put together again", async () => {
+  const twin = { ...entry(25, "Twin", "c", "first") },
+    bare = { ...entry(26, "Text only", "d", ""), file: null },
+    { blob } = await backup.create({
+      ...data,
+      docs: [paper, ...library, twin, bare],
+      extras,
+    }),
+    { head, pdfs, count } = await backup.apart(blob);
+  assert.equal(count, 7);
+  // "Twin" has the same PDF as "One".
+  assert.equal(pdfs.size, 5);
+  assert.ok(head.size < blob.size);
+  assert.match(await backup.mark(head), /^[\da-f]{64}$/);
+  const asked = [],
+    { file, missing } = await backup.together(head, async (sum, n, all) => {
+      asked.push(n + "/" + all);
+      return new Blob([await pdfs.get(sum).file.arrayBuffer()]);
+    });
+  assert.deepEqual(missing, []);
+  assert.deepEqual(asked, ["0/6", "1/6", "2/6", "3/6", "4/6", "5/6"]);
+  assert.equal(await backup.mark(file), await backup.mark(blob));
+  // One PDF cannot be found any more, and another one has changed its length.
+  const [first, second] = pdfs.keys(),
+    less = await backup.together(head, async (sum) =>
+      sum === first
+        ? undefined
+        : sum === second
+          ? new Blob(["short"])
+          : pdfs.get(sum).file,
+    ),
+    { docs, report } = await backup.decode(less.file);
+  assert.deepEqual(less.missing, ["Example", "One", "Twin"]);
+  assert.deepEqual(report.damaged, []);
+  assert.deepEqual(docs[0].notes, paper.notes);
+  assert.equal(docs[0].file, null);
+  assert.equal(await docs[2].file.text(), await library[1].file.text());
+});
+test("The file with only the notes is restored without PDFs, and never counts as a backup", async () => {
+  const { blob } = await backup.create({ ...data, docs: [paper] }),
+    { head } = await backup.apart(blob),
+    { docs, folders, report } = await backup.decode(head);
+  assert.equal(report.alone, true);
+  assert.equal(docs[0].file, null);
+  assert.deepEqual(docs[0].notes, paper.notes);
+  assert.deepEqual(docs[0].marks, paper.marks);
+  assert.equal(folders[0].name, "眼動");
+  await assert.rejects(backup.verify(head), /Example/);
+  // Half a file is still refused.
+  await assert.rejects(backup.decode(blob.slice(0, head.size + 5)));
+  // One without any PDF has nothing missing.
+  const text = await backup.encode({
+    ...all,
+    docs: [{ ...paper, file: null }],
+  });
+  assert.equal((await backup.decode(text)).report.alone, undefined);
+  await backup.verify(text);
+});
+// A database with the papers and folders of one backup.
+async function stocked(library) {
+  const Catalog = load("public/catalog.js", "Catalog", {
+      indexedDB: memory(),
+    }),
+    db = await Catalog.open(null, () => {}),
+    decoded = await backup.decode(await backup.encode(library));
+  await backup.merge(db, decoded);
+  return { db, Catalog, browse: () => Catalog.browse(db) };
+}
+test("Papers that are here with all their notes are told from those that differ", async () => {
+  const study = (cells, brief) => [
+      "study:21",
+      { status: "done", cells, brief },
+    ],
+    here = {
+      docs: [
+        {
+          ...library[0],
+          notes: [
+            { t: "Eins", i: 0 },
+            { t: "Zwei", i: 0 },
+          ],
+          saved: [0],
+        },
+        { ...library[1], notes: [{ t: "Mein Stand", i: 0 }] },
+      ],
+      folders: [],
+      descriptions: [[21, "Worum es geht"]],
+      extras: [study({ method: "Umfrage" }, { text: "Mein Satz", by: "me" })],
+    },
+    { db } = await stocked(here),
+    compare = async (docs, descriptions = [], extras = []) => {
+      const found = await backup.compare(
+        db,
+        await backup.decode(
+          await backup.encode({ docs, folders: [], descriptions, extras }),
+        ),
+      );
+      return [[...found.same], [...found.other]];
+    },
+    one = here.docs[0];
+  assert.deepEqual(await compare(here.docs, here.descriptions, here.extras), [
+    [21, 22],
+    [],
+  ]);
+  // Less than what is here
+  assert.deepEqual(
+    await compare([{ ...one, notes: [one.notes[1]], saved: [] }]),
+    [[21], []],
+  );
+  // Something that is not here
+  for (const more of [
+    { notes: [...one.notes, { t: "Drei", i: 0 }] },
+    { notes: [{ t: "Eins", i: 0, quote: "a" }] },
+    {
+      marks: [
+        {
+          t: "a",
+          i: 0,
+          ranges: [{ ...place, s: 0, e: 1, t: "a" }],
+          color: "mint",
+        },
+      ],
+    },
+    { cite: "Eigene Angabe" },
+    { parts: [["1", "a", "Übersetzung"]] },
+    {
+      parts: [
+        ["1", "a", ""],
+        ["2", "more", ""],
+      ],
+    },
+    { file: library[1].file },
+    {
+      insights: {
+        fields: { 0: { text: "Ziel", refs: [], generated: true } },
+        chat: [],
+        quotes: [],
+      },
+    },
+  ])
+    assert.deepEqual(
+      await compare([{ ...one, ...more }]),
+      [[], [21]],
+      JSON.stringify(more).slice(0, 60),
+    );
+  assert.deepEqual(await compare([one], [[21, "Etwas anderes"]]), [[], [21]]);
+  assert.deepEqual(await compare([one], [], [study({ method: "Labor" })]), [
+    [],
+    [21],
+  ]);
+  // What the website has worked out by itself does not count.
+  assert.deepEqual(
+    await compare(
+      [
+        {
+          ...one,
+          pos: 0,
+          sections: [{ title: "a", i: 0, s: 0, e: 1, y: null, depth: 0 }],
+        },
+      ],
+      [],
+      [study({ method: "Umfrage" }, { text: "From Gemini", by: "ai" })],
+    ),
+    [[21], []],
+  );
+  // A paper that is not here at all is in neither list.
+  assert.deepEqual(await compare([library[2]]), [[], []]);
+});
+test("A backup from before the website could read all signs still has the same papers", async () => {
+  const before = "1 2008 VIX\n2 2009 VIX 3 \uf061 = 2 and so on",
+    now =
+      "1 波動 2008 年的 VIX 指標\n2 以及 2009 年的 VIX 指標 3 說明 α = 2 時的結果 and so on",
+    of = (t) => {
+      const s = before.indexOf(t);
+      return { i: 0, layer: 1, s, e: s + t.length, t };
+    },
+    line = (title, author) =>
+      (author || "[Authors]") +
+      " (2009). " +
+      title +
+      ". [Journal, volume, pages, DOI]",
+    old = {
+      ...library[0],
+      title: "untitled",
+      author: "jlo-1",
+      cite: line("untitled", "jlo-1"),
+      parts: [
+        ["1", before, ""],
+        ["2", "", ""],
+      ],
+      notes: [{ t: "Eins", i: 0, quote: "2008 VIX", ranges: [of("2008 VIX")] }],
+      marks: [{ t: "2009 VIX", i: 0, ranges: [of("2009 VIX")], color: "mint" }],
+      formats: [{ kind: "bold", ranges: [of("= 2")] }],
+      saved: [],
+    },
+    // The same paper after it has been opened in the new version.
+    opened = structuredClone({ ...old, file: null });
+  opened.parts[0][1] = now;
+  Annotations.follow(opened, 0, before);
+  Object.assign(opened, {
+    file: old.file,
+    title: "波動指標",
+    author: "",
+    cite: line("波動指標"),
+  });
+  assert.equal(opened.marks[0].ranges[0].t, "2009 年的 VIX");
+  const compare = async (here, there) => {
+    const only = (paper) => ({ docs: [paper], folders: [], descriptions: [] }),
+      { db } = await stocked(only(here)),
+      found = await backup.compare(
+        db,
+        await backup.decode(await backup.encode(only(there))),
+      );
+    return found.same.size === 1;
+  };
+  // It does not matter which of them is the older one.
+  assert.equal(await compare(opened, old), true);
+  assert.equal(await compare(old, opened), true);
+  // What only the backup has still counts.
+  const more = [
+    { marks: [...old.marks, { t: "1", i: 0, ranges: [of("1")] }] },
+    { notes: [...old.notes, { t: "Zwei", i: 0 }] },
+    { formats: [{ kind: "underline", ranges: [of("= 2")] }] },
+    { cite: "Eigene Angabe" },
+    {
+      parts: [
+        ["1", before.replace("so on", "nothing else"), ""],
+        ["2", "", ""],
+      ],
+    },
+    {
+      parts: [
+        ["1", before, ""],
+        ["2", "typed from the picture", ""],
+      ],
+    },
+    { ocrPages: { 0: true } },
+  ];
+  for (const change of more)
+    assert.equal(
+      await compare(opened, { ...old, ...change }),
+      false,
+      JSON.stringify(change).slice(0, 60),
+    );
+});
+test("Papers that are left out are not stored again, and folders with the same name become one", async () => {
+  const folder = (id, name, paperIds) => ({
+      id,
+      name,
+      color: "#227788",
+      paperIds,
+    }),
+    { db, browse, Catalog } = await stocked({
+      docs: library.slice(0, 2),
+      folders: [folder(1, "Scrolling", [21]), folder(2, "Nur hier", [22])],
+      descriptions: [
+        [21, "hier"],
+        ["unattached", "alte Zeile"],
+      ],
+    }),
+    from = await backup.decode(
+      await backup.encode({
+        docs: library.slice(0, 3),
+        folders: [
+          folder(1, "scrolling ", [21, 22, 23]),
+          folder(2, "Neu", [21, 23]),
+        ],
+        descriptions: [
+          [21, "aus dem Backup"],
+          [23, "neu"],
+          ["unattached", "alte Zeile"],
+        ],
+        extras: [
+          ["study:21", { status: "done" }],
+          ["study:23", { status: "reading" }],
+        ],
+      }),
+    ),
+    done = await backup.merge(db, from, new Set([21, 22])),
+    { summaries, folders } = await browse(),
+    named = Object.fromEntries(folders.map((f) => [f.name, f.paperIds]));
+  assert.deepEqual(done, { empty: false, count: 1 });
+  assert.deepEqual(summaries.map(({ id }) => id).sort(), [21, 22, 23]);
+  // Paper 22 was taken out of this folder here, so it does not come back.
+  assert.deepEqual(named, {
+    Scrolling: [21, 23],
+    "Nur hier": [22],
+    Neu: [21, 23],
+  });
+  const about = (id) => summaries.find((entry) => entry.id === id);
+  assert.equal(about(21).description, "hier");
+  assert.equal(about(21).study?.status, undefined);
+  assert.equal(about(23).description, "neu");
+  assert.equal(about(23).study.status, "reading");
+  // The same text without a paper is kept once.
+  const loose = await new Promise((resolve) => {
+    const request = db
+      .transaction("descriptions")
+      .objectStore("descriptions")
+      .get("unattached");
+    request.onsuccess = () => resolve(request.result);
+  });
+  assert.equal(loose, "alte Zeile");
+  // Another version of a paper gets its own place in the folders.
+  const again = await backup.merge(db, from, new Set([22, 23]));
+  assert.equal(again.count, 1);
+  const after = await browse(),
+    copy = after.summaries.find(({ id }) => ![21, 22, 23].includes(id)).id;
+  assert.deepEqual(after.folders.find((f) => f.name === "Scrolling").paperIds, [
+    21,
+    23,
+    copy,
+  ]);
+  assert.equal((await Catalog.read(db, copy)).title, "One");
 });

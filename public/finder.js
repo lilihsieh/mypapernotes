@@ -727,7 +727,7 @@ const Finder = (() => {
       full = folders.filter((f) => f.paperIds.length > 1);
     return (
       '<h1 id="finderTitle" tabindex="-1">' +
-      T("找論文") +
+      T("找學術論文") +
       '</h1><p class="find-lead">' +
       T("在上面輸入關鍵字、論文標題或 DOI，或從你的論文開始，找相似的研究。") +
       "</p>" +
@@ -1416,7 +1416,11 @@ const Finder = (() => {
       history.back();
     }
   });
-  $("#findPapers").onclick = () => open("start");
+  // It looks like a field, so the reader can type at once, also on a phone.
+  $("#findPapers").onclick = () => {
+    open("start");
+    $("#findText").focus({ preventScroll: true });
+  };
   $("#folderFind").onclick = () => open("folder:" + Shelf.activeFolder());
 
   return {

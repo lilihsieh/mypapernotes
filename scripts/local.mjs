@@ -38,7 +38,7 @@ const mime = {
   ".traineddata": "application/octet-stream",
 };
 const csp =
-  "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; worker-src 'self' blob:; frame-src https://accounts.google.com/gsi/; connect-src 'self' blob: https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org https://www.googleapis.com https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const reject = (status, code) =>
   Response.json(
     { error: code },
@@ -62,7 +62,9 @@ export async function handle(request, call = fetch) {
     headers: {
       "Content-Type": mime[extname(name)] || "application/octet-stream",
       "Content-Security-Policy": csp,
-      "Referrer-Policy": "no-referrer",
+      // The browsers' own rule, which the website on GitHub Pages has as well.
+      // Google wants to know which website asks for its window.
+      "Referrer-Policy": "strict-origin-when-cross-origin",
       "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-cache",
       "Cross-Origin-Resource-Policy": "same-origin",
@@ -88,16 +90,21 @@ export function createReader(call = fetch) {
       }
       let body;
       if (req.method === "POST") {
+        const most = 180000;
         let size = 0;
         const chunks = [];
-        for await (const chunk of req) {
+        for await (const chunk of req.iterator({ destroyOnReturn: false })) {
           size += chunk.length;
-          if (size > 180000) {
-            res.writeHead(413);
-            res.end();
-            return;
-          }
+          if (size > most) break;
           chunks.push(chunk);
+        }
+        if (size > most) {
+          // The rest is read and forgotten. If the connection broke while the
+          // browser is still sending, it would never see the answer.
+          req.resume();
+          res.writeHead(413);
+          res.end();
+          return;
         }
         body = Buffer.concat(chunks);
       }

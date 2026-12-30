@@ -30,9 +30,12 @@ const Notebook = (() => {
       const state = JSON.parse(sessionStorage.getItem(storageKey(doc.id)));
       if (!state) return;
       // A page can close right after its note was stored. That is no draft then.
-      const stored = ({ value, ranges }) => doc.notes.some((note) =>
-        note.t === value?.trim() &&
-        (ranges ? Annotations.same(note.ranges, ranges) : !note.ranges));
+      const stored = ({ value, ranges }) =>
+        doc.notes.some(
+          (note) =>
+            note.t === value?.trim() &&
+            (ranges ? Annotations.same(note.ranges, ranges) : !note.ranges),
+        );
       memo = stored(state.memo) ? {} : state.memo;
       pending = state.pending.filter((draft) => !stored(draft));
       top = state.top;
@@ -130,9 +133,10 @@ const Notebook = (() => {
     const panel = $("#side"),
       bounds = panel.getBoundingClientRect(),
       box = input.closest(".note-card")?.getBoundingClientRect(),
-      target = box && box.height <= bounds.height - 16
-        ? box
-        : input.getBoundingClientRect();
+      target =
+        box && box.height <= bounds.height - 16
+          ? box
+          : input.getBoundingClientRect();
     if (target.top < bounds.top) panel.scrollTop += target.top - bounds.top - 8;
     else if (target.bottom > bounds.bottom)
       panel.scrollTop += target.bottom - bounds.bottom + 8;
@@ -142,9 +146,12 @@ const Notebook = (() => {
     if (!el) return;
     el.innerHTML = memo.ranges
       ? '<div class="row spread"><span><mark class="' +
-        Annotations.color(memo.color) + '">' + E(Annotations.quote(memo.ranges)) +
+        Annotations.color(memo.color) +
+        '">' +
+        E(wording(memo.ranges)) +
         "</mark></span>" +
-        B("x", "", "Notebook.detach()", "", T("取消連結引文")) + "</div>"
+        B("x", "", "Notebook.detach()", "", T("取消連結引文")) +
+        "</div>"
       : "";
   }
   function suggest(ranges, color) {
@@ -170,33 +177,50 @@ const Notebook = (() => {
     const draft = draftAt(i),
       ranges = note.ranges || [],
       color = Annotations.color(draft?.color || note.color),
-      excerpt = note.quote || Annotations.quote(ranges);
+      excerpt = quoteOf(note);
     let quote = "";
     if (excerpt) {
       const text = '<mark class="' + color + '">' + E(excerpt) + "</mark>";
       const action = ranges.some((r) => Annotations.valid(doc, r))
         ? "showEntry"
         : "pickPosition";
-      quote = i < 0
-        ? "<blockquote>" + text + "</blockquote>"
-        : '<button class="note-quote" onclick="' + action + '(0,' + i + ')">' +
-          text + "</button>";
+      quote =
+        i < 0
+          ? "<blockquote>" + text + "</blockquote>"
+          : '<button class="note-quote" onclick="' +
+            action +
+            "(0," +
+            i +
+            ')">' +
+            text +
+            "</button>";
     }
     if (draft)
       return (
-        '<div class="card entry note-card note-editor" id="note-card-' + i + '">' +
-        quote + '<textarea id="note-edit-' + i +
-        '" aria-label="' + T("筆記內容") +
-        '" placeholder="' + T("寫下你的想法…") + '"></textarea>' +
-        '<div class="row">' + (ranges.length ? palette(color, i) : "") +
+        '<div class="card entry note-card note-editor" id="note-card-' +
+        i +
+        '">' +
+        quote +
+        '<textarea id="note-edit-' +
+        i +
+        '" aria-label="' +
+        T("筆記內容") +
+        '" placeholder="' +
+        T("寫下你的想法…") +
+        '"></textarea>' +
+        '<div class="row">' +
+        (ranges.length ? palette(color, i) : "") +
         '<div class="row note-actions">' +
         B("", T("取消"), "Notebook.cancel(" + i + ")") +
         B("check", T("儲存筆記"), "Notebook.finish(" + i + ")", "green") +
         "</div></div></div>"
       );
     return (
-      '<div class="card entry note-card">' + quote +
-      '<div class="break">' + E(note.t) + '</div><div class="row entry-actions">' +
+      '<div class="card entry note-card">' +
+      quote +
+      '<div class="break">' +
+      E(note.t) +
+      '</div><div class="row entry-actions">' +
       notePosition(0, i) +
       (note.muted
         ? B("highlighter", "", "restoreInk(" + i + ")", "", T("恢復畫線"))
@@ -209,8 +233,10 @@ const Notebook = (() => {
   function html() {
     return (
       '<div id="noteComposer"><div id="memoContext"></div>' +
-      '<textarea id="memo" aria-label="' + T("頁面或選取段落的筆記") +
-      '" placeholder="' + T("寫下這一頁的想法，或先反白內文來連結筆記…") +
+      '<textarea id="memo" aria-label="' +
+      T("頁面或選取段落的筆記") +
+      '" placeholder="' +
+      T("寫下這一頁的想法，或先反白內文來連結筆記…") +
       '"></textarea>' +
       B("plus", T("新增筆記"), "Notebook.finish()", "green") +
       "</div>" +
@@ -230,7 +256,9 @@ const Notebook = (() => {
         reveal(1);
         return focus($("#memo"));
       }
-      let k = pending.findIndex((item) => Annotations.same(item.ranges, picked));
+      let k = pending.findIndex((item) =>
+        Annotations.same(item.ranges, picked),
+      );
       if (k < 0) {
         pending.unshift({
           ranges: picked,
@@ -304,10 +332,21 @@ const Notebook = (() => {
     toast(ranges ? T("已儲存筆記並標記選取文字") : T("已儲存筆記"));
   }
   return {
-    open, stash, forget, capture, restore, html, suggest, detach, clearSuggestion,
-    edit, shade, cancel, finish,
+    open,
+    stash,
+    forget,
+    capture,
+    restore,
+    html,
+    suggest,
+    detach,
+    clearSuggestion,
+    edit,
+    shade,
+    cancel,
+    finish,
     // An open editor belongs to this entry, so it must not be replaced.
     holds: (note) => edits.has(note),
-    linkedDrafts: () => memo.value ? [memo, ...pending] : pending,
+    linkedDrafts: () => (memo.value ? [memo, ...pending] : pending),
   };
 })();

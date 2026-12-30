@@ -214,5 +214,64 @@ const Versions = (() => {
     remember(paper, state);
     return changes.includes(true);
   }
-  return { picture, remember, combine };
+  // An older version can lack signs that the website could not read at that time.
+  // It gets them here as if it was opened again, so that both can be compared.
+  function evened(paper, other) {
+    const plain = (t) => PaperOutline.usual(t).replace(/\p{Co}/gu, ""),
+      typed = (i) => [paper, other].some((one) => one.ocrPages?.[i]),
+      pages = paper.parts.flatMap(([, text], i) => {
+        const now = other.parts[i]?.[1];
+        return now && now !== text && text.trim() && !typed(i)
+          ? PaperOutline.fuller(plain(now), plain(text))
+            ? [[i, now]]
+            : []
+          : [];
+      });
+    if (!pages.length) return paper;
+    const { parts, notes = [], marks = [], formats = [] } = paper,
+      same = structuredClone({ parts, notes, marks, formats });
+    for (const [i, now] of pages) {
+      const before = same.parts[i][1];
+      same.parts[i][1] = now;
+      Annotations.follow(same, i, before);
+    }
+    return { ...paper, ...same };
+  }
+  // Whether everything that a reader has in one version of a paper is also in
+  // another one, so that only the other one is needed. What the website worked
+  // out by itself, like the sections, does not count. Translations and answers
+  // may have been made again since.
+  function covers(one, other) {
+    const whole = evened(one, other),
+      part = evened(other, one);
+    const every = (name, key) => {
+      const there = new Set((whole[name] || []).map((x) => code(key(x))));
+      return (part[name] || []).every((x) => there.has(code(key(x))));
+    };
+    const keys = (all, some) =>
+      Object.keys(some || {}).every((key) => Object.hasOwn(all || {}, key));
+    const page = (i, n) => part.parts[i][n] || "";
+    return (
+      every("notes", ({ t, i, quote }) => [t, i, quote || ""]) &&
+      every("marks", (m) => (m.ranges?.length ? m.ranges : [m.t, m.i])) &&
+      every("formats", (x) => x) &&
+      every("saved", (x) => x) &&
+      (!part.cite ||
+        part.cite === whole.cite ||
+        PaperOutline.cited(part, whole) === whole.cite ||
+        PaperOutline.cited(whole, part) === part.cite) &&
+      keys(whole.paragraphTranslations, part.paragraphTranslations) &&
+      keys(whole.insights?.fields, part.insights?.fields) &&
+      (part.insights?.chat || []).every((x) =>
+        (whole.insights?.chat || []).some((y) => y.q === x.q && y.a === x.a),
+      ) &&
+      whole.parts.length === part.parts.length &&
+      whole.parts.every(
+        (own, i) =>
+          (own[1] === page(i, 1) || !page(i, 1).trim()) &&
+          (own[2] || !page(i, 2).trim()),
+      )
+    );
+  }
+  return { picture, remember, combine, covers };
 })();

@@ -90,9 +90,51 @@ body.at-library {
   justify-content: center;
   font-style: normal;
 }
+/* The large field at the top opens the search in the academic databases. */
+.at-library header .shelf-search {
+  flex: 0 1 500px;
+  height: 48px;
+  justify-content: flex-start;
+  background: var(--paper);
+  border: 1.5px solid var(--g);
+  color: var(--g);
+  cursor: text;
+}
+.at-library header .shelf-search:hover {
+  background: var(--hover);
+}
+.at-library header .shelf-search > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+}
+.at-library header .shelf-search b {
+  font-weight: 600;
+}
+.at-library header .shelf-search b + span {
+  margin-left: 5px;
+  color: var(--muted);
+}
 .at-library header .shelf-search svg {
-  width: 19px;
-  height: 19px;
+  width: 20px;
+  height: 20px;
+}
+/* The small one looks through the reader's own library. */
+.own-search {
+  flex: 0 1 252px;
+  width: 252px;
+  height: 44px;
+  margin: 0;
+  gap: 9px;
+  padding: 0 10px 0 13px;
+  border-radius: 10px;
+}
+.own-search input {
+  font-size: 14px;
+}
+#shelf .own-search svg {
+  width: 17px;
+  height: 17px;
 }
 .at-library header #enableAI {
   font-size: 14px;
@@ -765,13 +807,19 @@ body.at-library {
   justify-content: center;
   color: var(--muted);
   font-size: 0.8125rem;
-  gap: 7px;
+  gap: 7px 20px;
   margin-top: 32px;
   text-align: center;
 }
 .shelf-footer svg.lucide {
   width: 15px;
   height: 15px;
+}
+.shelf-footer a,
+.library-settings small a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #shelfDrop {
   z-index: 8;
@@ -1008,6 +1056,15 @@ dialog.shelf-dialog {
   margin-top: 10px;
   font-size: 0.92rem;
 }
+@media (max-width: 1020px) {
+  .shelf-actions {
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .own-search {
+    flex: 1 1 165px;
+  }
+}
 @media (max-width: 1120px) {
   body.at-library {
     --edge: 4.5vw;
@@ -1120,6 +1177,20 @@ dialog.shelf-dialog {
     gap: 7px;
   }
 }
+@media (min-width: 681px) and (max-width: 760px) {
+  .at-library header .shelf-search {
+    gap: 9px;
+    padding: 0 11px;
+  }
+  .at-library header .shelf-search b + span,
+  .own-search kbd {
+    display: none;
+  }
+  .own-search {
+    gap: 7px;
+    padding: 0 2px 0 10px;
+  }
+}
 @media (max-width: 720px) {
   .shelf-actions {
     gap: 6px;
@@ -1158,9 +1229,14 @@ dialog.shelf-dialog {
   .at-library header .shelf-divider {
     display: none;
   }
-  .shelf-search {
+  .at-library header .shelf-search {
     grid-column: 1/-1;
     grid-row: 2;
+    width: 100%;
+  }
+  .own-search {
+    flex-basis: 100%;
+    grid-column: 1/-1;
     width: 100%;
   }
   .shelf-search input {
@@ -1669,17 +1745,112 @@ dialog.shelf-dialog {
   padding: 9px 13px;
   min-height: 42px;
 }
-.library-dialog {
-  width: min(540px, calc(100vw - 30px));
-  max-height: 85dvh;
+/* A dot on the profile button: something waits for a backup. */
+.profile-btn {
+  position: relative;
+}
+.profile-btn.needs-backup::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--paper);
+  border-radius: 50%;
+  background: #d98a1f;
+  box-sizing: content-box;
+}
+/* The profile, the backups and this device in one window. It keeps its place
+   when another part is chosen. */
+dialog.library-dialog {
+  width: min(560px, calc(100vw - 30px));
+  height: min(690px, 88dvh);
   overflow: auto;
 }
-.library-settings section {
-  padding: 15px 0;
+.window-parts {
+  display: flex;
+  gap: 26px;
+  margin: 10px 0 0;
   border-bottom: 1px solid var(--line);
 }
-.library-settings section:last-child {
+.window-parts button {
+  position: relative;
+  padding: 11px 0 12px;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+}
+.window-parts button:is(:hover, [aria-pressed="true"]) {
+  color: var(--g);
+  font-weight: 600;
+}
+.window-parts button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--g);
+}
+.library-settings :is(section, details) {
+  padding: 17px 0;
+  border-bottom: 1px solid var(--line);
+}
+.library-settings > :last-child,
+.library-settings details > :last-child {
   border: 0;
+}
+.library-settings summary {
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  color: var(--g);
+}
+.library-settings details[open] {
+  padding-bottom: 0;
+}
+.drive-backups {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.drive-backups li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.drive-backups li + li {
+  border-top: 1px solid var(--line);
+}
+.drive-backups b {
+  display: block;
+  color: var(--g);
+}
+.drive-backups span {
+  color: var(--muted);
+}
+.drive-backups button {
+  flex: none;
+}
+.restore-other {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.restore-other input {
+  width: 17px;
+  height: 17px;
+  margin: 3px 0 0;
+  flex: none;
 }
 .library-settings h4 {
   font-size: 16px;
@@ -1720,12 +1891,8 @@ dialog.shelf-dialog {
   overflow-wrap: anywhere;
 }
 @media (max-width: 680px) {
-  .shelf-actions {
-    flex-wrap: wrap;
-  }
-  .shelf-actions #librarySettings {
-    flex: 1 1 100%;
-    order: 2;
+  .shelf-actions button {
+    flex-grow: 1;
   }
   #backupStatus:not(.needs-you) {
     justify-content: flex-start;

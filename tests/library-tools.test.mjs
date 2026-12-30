@@ -26,16 +26,20 @@ async function site({ refresh = async () => {}, parse, estimate } = {}) {
     "refresh",
     "parse",
     "node",
-    ["catalog", "records", "backup", "library-tools"].map(src).join("\n") +
+    ["catalog", "records", "versions", "backup", "library-tools"]
+      .map(src)
+      .join("\n") +
       `
       let db;
-      const $ = node, d = { open: false, close() {} },
+      const $ = node, d = { open: false, close() {}, querySelectorAll: () => [] },
         E = (x) => String(x).replaceAll("&", "&amp;").replaceAll("<", "&lt;"),
         I = () => "", toast = (text) => messages.push(text),
         modal = (title, html) => shown.push(html),
         localTask = () => ({ step() {}, stop: () => messages.push("stopped"), done: (text) => messages.push(text) }),
         Shelf = { refresh, message: (text, again) => messages.push([text, again]) },
-        AutoBackup = { changed() {}, draw() {} },
+        AutoBackup = { changed() {}, draw() {} }, Drive = { offered: false },
+        profileSettings = (part) =>
+          LibraryTools.addParts({ dataset: {}, insertAdjacentHTML: (at, html) => shown.push(html) }, part),
         readPreference = (key) => settings.get(key) ?? null,
         savePreference = (key, value) => settings.set(key, value);
       function queueMicrotask() {}

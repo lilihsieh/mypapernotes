@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import "./language.mjs";
 import { memory } from "./database.mjs";
 import { reader, samplePaper } from "./reading.mjs";
+import { paper as typesetPaper, tools } from "./typeset.mjs";
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 const Records = Function(src("records") + "\nreturn Records")();
 const between = (script, start, end) => {
@@ -230,6 +231,59 @@ test("A paper with a damaged layout is indexed again", () => {
       assert.equal(name in record, false);
   }
 });
+test("The pieces of a page fit together, or the paper is indexed again", async () => {
+  const { PaperOutline } = tools(),
+    fine = await PaperOutline.read(typesetPaper().reader(), null),
+    copy = () => ({
+      ...paper(),
+      ...structuredClone(fine),
+      sectionVersion: PaperOutline.version,
+    });
+  const sound = copy();
+  assert.equal(Records.clean(sound), 0);
+  assert.deepEqual(sound, copy());
+  const text = (l) => l.pieces.find((p) => p.k === "text"),
+    figure = (l) => l.figures.find((f) => f.box);
+  const damage = {
+    "is no list": (a) => (a.pieces = {}),
+    "a piece is missing": (a) => a.pieces.splice(3, 1),
+    "a piece is there twice": (a) => a.pieces.push({ ...text(a) }),
+    "a piece ends early": (a) => text(a).e--,
+    "the last one is missing": (a, b, c) => c.pieces.pop(),
+    "unknown kind": (a) => (text(a).k = evil),
+    "a name of the prototype": (a) => (text(a).k = "constructor"),
+    "code as a place": (a) => (text(a).s = evil),
+    "half a letter": (a) => (text(a).e += 0.5),
+    "a figure that is not there": (a, b) =>
+      (b.pieces.find((p) => p.k === "caption").f = 9),
+    "code as a figure": (a, b) =>
+      (b.pieces.find((p) => p.k === "caption").f = evil),
+    "unknown figure": (a, b) => (figure(b).k = evil),
+    "code as a size": (a, b) => (figure(b).size[0] = evil),
+    "a figure without size": (a, b) => delete figure(b).size,
+    "a figure of no width": (a, b) => (figure(b).box[2] = figure(b).box[0]),
+    "a figure outside of the page": (a, b) => (figure(b).box[3] = 1.2),
+    "half a turn": (a, b) => (b.turn = 0.5),
+    "code as a turn": (a, b) => (b.turn = evil),
+    "a hyphen behind the page": (a, b) => (b.hyphens[0] = 1e6),
+    "code as a hyphen": (a, b) => (b.hyphens[0] = evil),
+    "code as a space": (a, b) => (b.glue = [evil]),
+    "glue is no list": (a, b) => (b.glue = evil),
+    "a sign that ends before it begins": (a) => a.signs[0].splice(0, 2, 9, 8),
+    "a sign of a third kind": (a) => (a.signs[0][2] = evil),
+    "bold letters nowhere": (a) => (a.strong = [[0, 1e6]]),
+    "publication over the text": (a) => (a.publication[0].s = 0),
+  };
+  for (const [name, change] of Object.entries(damage)) {
+    const broken = copy();
+    change(...broken.layouts);
+    assert.equal(Records.clean(broken), 1, name);
+    for (const part of ["layouts", "sections", "sectionVersion"])
+      assert.equal(part in broken, false, name);
+    // The words themselves are always there.
+    assert.deepEqual(broken.parts, fine.parts);
+  }
+});
 
 // The second line of defence: what is drawn from a paper that was not checked.
 const app = src("app"),
@@ -248,6 +302,7 @@ const screen = (doc) => {
         between(app, "const $ =", "document\n  .querySelectorAll"),
         between(app, "function pageName(", "function jump("),
         between(app, "function ref(", "const fields ="),
+        between(app, "// What was marked, in", "function relation()"),
         between(assistant, "function aiSources(", "function aiJump("),
         between(assistant, "function quoteCard(", "function aiConnection("),
         "const icons = {}; return { aiSources, quoteCard, bookmarks, ref, pageName, ReadingFlow }",
@@ -299,6 +354,17 @@ test("Damaged positions never become the name of a paragraph", () => {
         { s: evil, e: 9 },
         { s: 0, e: evil },
       ],
+    },
+    {
+      pieces: [
+        { k: "text", s: evil, e: 9 },
+        { k: "note", s: 0, e: evil },
+        { k: "caption", s: 0, e: 5, f: evil },
+        { k: "text", s: 5, e: 20 },
+      ],
+      figures: [{ k: evil }],
+      glue: [evil],
+      hyphens: [evil],
     },
   ])
     for (const section of [

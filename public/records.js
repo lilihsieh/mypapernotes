@@ -143,6 +143,51 @@ const Records = (() => {
 
     const part = (i) => (r) =>
       isMap(r) && whole(r.e, 0, length(i)) && whole(r.s, 0, r.e);
+    // What the pieces of a page are. Together they have all of its text.
+    const kinds = "running title byline heading text note caption label";
+    function pieces(l, i) {
+      const list = (name) => l[name] ?? [],
+        given = ["pieces", "figures", "glue", "hyphens", "signs", "strong"];
+      if (!given.every((name) => Array.isArray(list(name)))) return false;
+      const figures = list("figures"),
+        spot = (n) => whole(n, 0, length(i)),
+        between = (r) => Array.isArray(r) && spot(r[1]) && whole(r[0], 0, r[1]),
+        share = (n) => Number.isFinite(n) && n >= 0 && n <= 1,
+        fits = (p) =>
+          part(i)(p) &&
+          kinds.split(" ").includes(p.k) &&
+          (p.b === undefined || whole(p.b, 0, l.pieces.length)) &&
+          (p.f === undefined || whole(p.f, 0, figures.length - 1)),
+        picture = (f) =>
+          isMap(f) &&
+          ["figure", "table", "formula"].includes(f.k) &&
+          (f.turn === undefined || whole(f.turn, 1, 3)) &&
+          (f.head === undefined || share(f.head)) &&
+          (f.box === undefined
+            ? f.size === undefined
+            : [f.box, f.size].every(Array.isArray) &&
+              f.box.length === 4 &&
+              f.box.every(share) &&
+              f.box[0] < f.box[2] &&
+              f.box[1] < f.box[3] &&
+              f.size.length === 2 &&
+              f.size.every((n) => Number.isFinite(n) && n > 0 && n < 1e4));
+      if (!l.pieces.every(fits)) return false;
+      let end = 0;
+      const all = [...l.pieces, ...list("publication")];
+      for (const p of all.sort((a, b) => a.s - b.s || a.e - b.e)) {
+        if (p.s !== end) return false;
+        end = p.e;
+      }
+      return (
+        end === length(i) &&
+        figures.every(picture) &&
+        (l.turn === undefined || whole(l.turn, 0, 3)) &&
+        [...list("glue"), ...list("hyphens")].every(spot) &&
+        list("strong").every(between) &&
+        list("signs").every((r) => between(r) && [1, -1].includes(r[2]))
+      );
+    }
     const layout = (l, i) =>
       l == null ||
       (isMap(l) &&
@@ -155,7 +200,8 @@ const Records = (() => {
           : Array.isArray(l.breaks) &&
             l.breaks.every((n) => whole(n, 0, length(i)))) &&
         (l.publication === undefined ||
-          (Array.isArray(l.publication) && l.publication.every(part(i)))));
+          (Array.isArray(l.publication) && l.publication.every(part(i)))) &&
+        (l.pieces === undefined || pieces(l, i)));
     const section = (h) =>
       isMap(h) &&
       typeof h.title === "string" &&

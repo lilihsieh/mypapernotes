@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
   <meta charset="utf-8" /><meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' blob: https://generativelanguage.googleapis.com https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org; object-src 'none'; base-uri 'none'; form-action 'none'"
+    content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob:; worker-src 'self' blob:; frame-src https://accounts.google.com/gsi/; connect-src 'self' blob: https://generativelanguage.googleapis.com https://api.openalex.org https://api.semanticscholar.org https://api.crossref.org https://arxiv.org https://www.googleapis.com https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'none'"
   /><meta name="viewport" content="width=device-width, initial-scale=1" /><link
     rel="icon"
     href="favicon.svg"
@@ -11,12 +11,12 @@
     content="#333"
   /><link rel="apple-touch-icon" href="icon-192.png" />
   <title>My Paper Notes 雙語論文閱讀器</title>
-  <link rel="stylesheet" href="style.css?v=20" />
-  <link rel="stylesheet" href="shelf.css?v=20" />
-  <link rel="stylesheet" href="finder.css?v=20" />
-  <link rel="stylesheet" href="study.css?v=20" />
-  <script src="english.js?v=20"></script>
-  <script src="language.js?v=20"></script>
+  <link rel="stylesheet" href="style.css?v=21" />
+  <link rel="stylesheet" href="shelf.css?v=21" />
+  <link rel="stylesheet" href="finder.css?v=21" />
+  <link rel="stylesheet" href="study.css?v=21" />
+  <script src="english.js?v=21"></script>
+  <script src="language.js?v=21"></script>
   <body class="at-library">
     <header>
       <button
@@ -33,17 +33,15 @@
           <path fill="currentColor" d="M17 10Q17 2 27 1Q25 8 17 10" /></svg
         ><span>My Paper <b>Notes</b></span>
       </button>
-      <label class="shelf-search home-only">
+      <button
+        type="button"
+        id="findPapers"
+        class="shelf-search home-only"
+        title="從學術資料庫搜尋，或從你的論文找相關研究"
+      >
         <i data-i="search"></i>
-        <input
-          type="search"
-          id="shelfSearch"
-          aria-label="搜尋論文、作者、筆記或資料夾"
-          placeholder="搜尋論文、作者、筆記或資料夾"
-          autocomplete="off"
-        />
-        <kbd aria-hidden="true">/</kbd>
-      </label>
+        <span><b>找學術論文</b> <span>關鍵字、標題或 DOI</span></span>
+      </button>
       <span class="divider reader-only"></span>
       <button
         class="reader-only"
@@ -100,14 +98,17 @@
       <div class="shelf-top">
         <h1 id="shelfTitle" tabindex="-1">我的論文</h1>
         <div class="shelf-actions">
-          <button
-            id="librarySettings"
-            class="shelf-outline"
-            data-i="settings-2"
-            title="備份、還原與離線設定"
-          >
-            備份與設定
-          </button>
+          <label class="shelf-search own-search">
+            <i data-i="search"></i>
+            <input
+              type="search"
+              id="shelfSearch"
+              aria-label="搜尋我的論文、作者、筆記或資料夾"
+              placeholder="搜尋我的論文和筆記"
+              autocomplete="off"
+            />
+            <kbd aria-hidden="true">/</kbd>
+          </label>
           <button
             id="newFolder"
             class="shelf-outline"
@@ -115,14 +116,6 @@
             disabled
           >
             新增資料夾
-          </button>
-          <button
-            id="findPapers"
-            class="shelf-outline"
-            data-i="search"
-            title="搜尋論文，或從你的論文找相關研究"
-          >
-            找論文
           </button>
           <button id="importPaper" class="green" data-i="upload" disabled>
             匯入 PDF
@@ -199,6 +192,10 @@
       <div id="shelfRows"><div class="shelf-wait">正在載入我的論文…</div></div>
       <section id="noteHits" aria-label="找到的筆記和畫線" hidden></section>
       <div id="previousNotes" hidden></div>
+      <footer class="shelf-footer">
+        <a href="privacy.html" target="_blank" rel="noopener">隱私權政策</a>
+        <a href="terms.html" target="_blank" rel="noopener">使用條款</a>
+      </footer>
       <div id="shelfDrop" hidden>
         <i data-i="cloud-upload"></i><span>放開以匯入 PDF</span>
       </div>
@@ -287,7 +284,7 @@
       accept=".mypapernotes,.marginbackup,application/octet-stream"
       id="backupInput"
     />
-    <dialog></dialog>
+    <dialog tabindex="-1"></dialog>
     <div id="pop" role="group" aria-label="畫線與筆記" hidden></div>
     <div id="paperTasks" aria-live="polite"></div>
     <div id="toast" hidden></div>
@@ -295,31 +292,36 @@
       T.page();
     </script>
     <script src="icons.js"></script>
-    <script src="shelf-icons.js?v=20"></script>
-    <script src="catalog.js?v=20"></script>
-    <script src="related.js?v=20"></script>
-    <script src="records.js?v=20"></script>
-    <script src="backup.js?v=20"></script>
-    <script src="versions.js?v=20"></script>
-    <script src="keeper.js?v=20"></script>
-    <script src="shelf.js?v=20"></script>
-    <script src="study.js?v=20"></script>
-    <script src="evidence.js?v=20"></script>
-    <script src="gemini.js?v=20"></script>
-    <script src="translation.js?v=20"></script>
-    <script src="assistant.js?v=20"></script>
-    <script src="outline.js?v=20"></script>
-    <script src="annotations.js?v=20"></script>
-    <script src="notes.js?v=20"></script>
-    <script src="flow.js?v=20"></script>
-    <script src="speech.js?v=20"></script>
-    <script src="app.js?v=20"></script>
-    <script src="paper-file.js?v=20"></script>
-    <script src="reader-resize.js?v=20"></script>
-    <script src="auto-backup.js?v=20"></script>
-    <script src="library-tools.js?v=20"></script>
-    <script src="school.js?v=20"></script>
-    <script src="paper-map.js?v=20"></script>
-    <script src="finder.js?v=20"></script>
+    <script src="shelf-icons.js?v=21"></script>
+    <script src="catalog.js?v=21"></script>
+    <script src="related.js?v=21"></script>
+    <script src="records.js?v=21"></script>
+    <script src="backup.js?v=21"></script>
+    <script src="versions.js?v=21"></script>
+    <script src="keeper.js?v=21"></script>
+    <script src="shelf.js?v=21"></script>
+    <script src="study.js?v=21"></script>
+    <script src="evidence.js?v=21"></script>
+    <script src="gemini.js?v=21"></script>
+    <script src="translation.js?v=21"></script>
+    <script src="assistant.js?v=21"></script>
+    <script src="outline.js?v=21"></script>
+    <script src="annotations.js?v=21"></script>
+    <script src="notes.js?v=21"></script>
+    <script src="page-parts.js?v=21"></script>
+    <script src="flow.js?v=21"></script>
+    <script src="speech.js?v=21"></script>
+    <script src="app.js?v=21"></script>
+    <script src="font-shapes.js?v=21"></script>
+    <script src="font-signs.js?v=21"></script>
+    <script src="paper-file.js?v=21"></script>
+    <script src="figures.js?v=21"></script>
+    <script src="reader-resize.js?v=21"></script>
+    <script src="drive.js?v=21"></script>
+    <script src="auto-backup.js?v=21"></script>
+    <script src="library-tools.js?v=21"></script>
+    <script src="school.js?v=21"></script>
+    <script src="paper-map.js?v=21"></script>
+    <script src="finder.js?v=21"></script>
   </body>
 </html>

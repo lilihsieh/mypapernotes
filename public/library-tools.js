@@ -148,48 +148,118 @@ const LibraryTools = (() => {
       offlineStatus();
     }
   }
-  function view() {
-    if (!db) return toast(T("請等論文載入完成。"));
-    modal(
-      T("備份與設定"),
-      '<div class="library-settings"><section><h4>' +
-        T("備份與移轉") +
+  // The backups and the settings of this device are two more parts of the window
+  // with the profile. All parts are there from the start, so what was typed in one
+  // of them stays while the reader looks at another.
+  const backupPart = () => {
+    const file =
+        "<section><h4>" +
+        T("備份檔") +
         "</h4><p>" +
         T(
           "將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。",
         ) +
-        '</p><div class="library-settings-actions"><button class="green" id="backupLibrary">' +
+        '</p><div class="library-settings-actions"><button class="' +
+        (Drive.offered ? "shelf-outline" : "green") +
+        '" id="backupLibrary">' +
         I("download") +
         T("匯出所有論文和筆記") +
         '</button><button class="shelf-outline" id="restoreLibrary">' +
         I("upload") +
-        T("還原備份") +
+        T("從檔案還原") +
         "</button></div><small>" +
         T(
-          "還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。",
+          "還原會保留這裡現有的論文和筆記，已經有的不會重複加入。備份包含私人資料，請妥善保管。",
         ) +
-        '</small><p id="backupWarning" role="status"></p></section><section id="autoBackup"><h4>' +
-        T("自動備份") +
-        '</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section><h4>' +
-        T("儲存空間") +
-        '</h4><p id="storageStatus">' +
-        T("正在檢查…") +
-        '</p><button class="shelf-outline" id="persistLibrary">' +
-        T("要求持久化儲存") +
-        "</button><small>" +
-        T("即使取得持久化儲存，仍建議定期備份。") +
-        "</small></section><section><h4>" +
-        T("離線閱讀與安裝") +
-        '</h4><p id="offlineStatus" role="status"></p><div class="library-settings-actions"><button class="shelf-outline" id="retryOffline" hidden>' +
-        T("再試一次") +
-        '</button><button class="shelf-outline" id="installMargin">' +
-        I("monitor") +
-        T("安裝 My Paper Notes") +
-        "</button></div><small>" +
-        T("離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。") +
-        "</small></section></div>",
+        '</small><p id="backupWarning" role="status"></p></section>',
+      automatic =
+        '<section id="autoBackup"><h4>' +
+        (Drive.offered ? T("自動備份到這台電腦") : T("自動備份")) +
+        '</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section>';
+    if (!Drive.offered) return file + automatic;
+    return (
+      '<section id="driveBackup"><h4>' +
+      T("Google Drive 備份") +
+      '</h4><p role="status"></p><div class="library-settings-actions"></div><small></small></section><section id="driveList" hidden></section><details id="otherBackups"><summary>' +
+      T("其他備份方式") +
+      I("chevron-down") +
+      "</summary>" +
+      file +
+      automatic +
+      "</details>"
+    );
+  };
+  const devicePart = () =>
+    "<section><h4>" +
+    T("離線閱讀與安裝") +
+    '</h4><p id="offlineStatus" role="status"></p><div class="library-settings-actions"><button class="shelf-outline" id="retryOffline" hidden>' +
+    T("再試一次") +
+    '</button><button class="shelf-outline" id="installMargin">' +
+    I("monitor") +
+    T("安裝 My Paper Notes") +
+    "</button></div><small>" +
+    T("離線時可閱讀與編輯已匯入的論文。新的 Gemini 翻譯和分析需要網路。") +
+    "</small></section><section><h4>" +
+    T("儲存空間") +
+    '</h4><p id="storageStatus">' +
+    T("正在檢查…") +
+    '</p><button class="shelf-outline" id="persistLibrary">' +
+    T("要求持久化儲存") +
+    "</button><small>" +
+    T("即使取得持久化儲存，仍建議定期備份。") +
+    "</small></section>";
+  // "form" is the profile itself.
+  function addParts(form, part) {
+    form.dataset.part = "profile";
+    form.insertAdjacentHTML(
+      "beforebegin",
+      '<div class="window-parts" role="group" aria-label="' +
+        T("設定分類") +
+        '">' +
+        [
+          ["profile", T("一般")],
+          ["backup", T("備份")],
+          ["offline", T("離線與安裝")],
+        ]
+          .map(
+            ([id, name]) =>
+              '<button type="button" data-show="' +
+              id +
+              '">' +
+              name +
+              "</button>",
+          )
+          .join("") +
+        "</div>",
+    );
+    form.insertAdjacentHTML(
+      "afterend",
+      '<div class="library-settings" data-part="backup">' +
+        backupPart() +
+        '</div><div class="library-settings" data-part="offline">' +
+        devicePart() +
+        "</div>",
     );
     d.className = "shelf-dialog library-dialog";
+    for (const button of d.querySelectorAll("[data-show]"))
+      button.onclick = () => showPart(button.dataset.show);
+    prepare();
+    showPart(part);
+  }
+  function showPart(part) {
+    // Without the database there is nothing to back up or to restore.
+    if (part === "backup" && !db) {
+      toast(T("請等論文載入完成。"));
+      part = "profile";
+    }
+    for (const button of d.querySelectorAll("[data-show]"))
+      button.setAttribute("aria-pressed", button.dataset.show === part);
+    for (const box of d.querySelectorAll("[data-part]"))
+      box.hidden = box.dataset.part !== part;
+    if (part === "backup" && Drive.offered) Drive.prepare().catch(() => {});
+  }
+  const view = (part) => profileSettings(part);
+  function prepare() {
     $("#backupLibrary").onclick = exportAll;
     $("#restoreLibrary").onclick = () => {
       if (!working) $("#backupInput").click();
@@ -316,7 +386,7 @@ const LibraryTools = (() => {
     }
   }
   // What the reader should know before a restore.
-  async function warnings({ docs, report }) {
+  async function warnings({ docs, report }, lost) {
     const damaged = [
         ...new Set([...report.damaged, ...(await unopenable(report.doubtful))]),
       ],
@@ -332,7 +402,18 @@ const LibraryTools = (() => {
         T(
           "這些論文的 PDF 已經損壞或不完整，還原後可能打不開。文字和筆記仍會還原：",
         ) + listed(damaged),
-      docs.some((p) => !p.file && !damaged.includes(p.title)) &&
+      report.alone &&
+        T(
+          "這個檔案只有筆記，沒有 PDF。要連 PDF 一起還原，請在「個人設定」的「備份」連接 Google Drive，再按「從 Google Drive 還原」。",
+        ),
+      lost.length &&
+        T("這些論文的 PDF 已經不在 Google Drive 裡，只能還原文字和筆記：") +
+          listed(lost),
+      !report.alone &&
+        docs.some(
+          (p) =>
+            !p.file && !damaged.includes(p.title) && !lost.includes(p.title),
+        ) &&
         T("部分舊資料沒有 PDF 原檔，會保留文字及筆記。"),
       report.repaired &&
         T(
@@ -351,16 +432,25 @@ const LibraryTools = (() => {
         ),
     ].filter(Boolean);
   }
-  async function inspect(file) {
-    if (!file || working) return;
+  // "find" gets the backup. "lost" are papers whose PDF was not found.
+  async function inspect(find, label = T("檢查備份")) {
+    if (working) return;
     working = true;
     pending = null;
-    const work = localTask("restore", T("檢查備份"), d);
+    const work = localTask("restore", label, d);
     try {
+      const { file, missing: lost = [] } = await find(work);
       pending = await MarginBackup.decode(file, (p) =>
         work.step(T("檢查 PDF 與備份內容"), p * 0.9),
       );
-      const known = await warnings(pending);
+      const { same, other } = (pending.here = await MarginBackup.compare(
+          db,
+          pending,
+        )),
+        known = await warnings(pending, lost),
+        titles = pending.docs
+          .filter((paper) => other.has(paper.id))
+          .map((paper) => paper.title);
       work.done(T("備份檢查完成"));
       if (d.open) d.close();
       modal(
@@ -375,10 +465,27 @@ const LibraryTools = (() => {
           known
             .map((text) => '<div class="restore-note">' + text + "</div>")
             .join("") +
+          (same.size
+            ? "<p>" +
+              (same.size === pending.docs.length
+                ? T("這些論文和筆記這裡都有了，不會重複加入。")
+                : T(
+                    "其中 {0} 篇和它們的筆記這裡已經有了，不會重複加入。",
+                    same.size,
+                  )) +
+              "</p>"
+            : "") +
+          (other.size
+            ? '<label class="restore-note restore-other"><input type="checkbox" id="restoreOther" checked /><span>' +
+              T(
+                "{0} 篇在這裡的內容和備份不同。把備份裡的版本另存一份：",
+                other.size,
+              ) +
+              listed(titles) +
+              "</span></label>"
+            : "") +
           "<p>" +
-          T(
-            "會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。",
-          ) +
+          T("這裡現有的論文和筆記都會保留，同名的資料夾會合併。") +
           '</p><div class="shelf-dialog-actions"><button id="cancelRestore">' +
           T("取消") +
           '</button><button class="green" id="confirmRestore">' +
@@ -391,6 +498,7 @@ const LibraryTools = (() => {
         d.close();
       };
       $("#confirmRestore").onclick = restore;
+      return true;
     } catch (e) {
       work.stop();
       toast(messageOf(e, T("無法讀取備份。")));
@@ -398,17 +506,79 @@ const LibraryTools = (() => {
       working = false;
     }
   }
+  // ---- Backups in Google Drive. PDFs that were downloaded for a restore that did
+  // not end stay here for the next attempt.
+  const fetched = new Map();
+  async function showDrive() {
+    const box = $("#driveList");
+    if (!box || working) return;
+    working = true;
+    box.hidden = false;
+    box.innerHTML = "<p>" + T("正在查看 Google Drive…") + "</p>";
+    try {
+      const backups = await AutoBackup.withDrive(Drive.list);
+      box.innerHTML =
+        "<h4>" +
+        T("要還原哪一份？") +
+        "</h4>" +
+        (backups.length
+          ? '<ul class="drive-backups">' +
+            backups
+              .map(
+                ({ id, time, papers, label }) =>
+                  "<li><span><b>" +
+                  AutoBackup.when(time) +
+                  "</b>" +
+                  T("{0} 篇論文", papers) +
+                  (label ? " · " + E(label) : "") +
+                  '</span><button class="shelf-outline" data-backup="' +
+                  E(id) +
+                  '">' +
+                  T("還原") +
+                  "</button></li>",
+              )
+              .join("") +
+            "</ul>"
+          : "<p>" + T("Google Drive 裡還沒有備份。") + "</p>");
+      for (const button of box.querySelectorAll("[data-backup]"))
+        button.onclick = () => fromDrive(button.dataset.backup);
+      box.scrollIntoView?.({ block: "nearest" });
+    } catch (error) {
+      box.hidden = true;
+      toast(messageOf(error, T("無法讀取 Google Drive 裡的備份。")));
+    } finally {
+      working = false;
+    }
+  }
+  const fromDrive = (id) =>
+    inspect(
+      (work) =>
+        AutoBackup.withDrive(async (pass) => {
+          for (const [sum, file] of await MarginBackup.pdfsOf(db))
+            fetched.set(sum, file);
+          return Drive.load(pass, id, fetched, (n, all) =>
+            work.step(T("下載 PDF {0} / {1}", n + 1, all), (n / all) * 0.9),
+          );
+        }),
+      T("從 Google Drive 下載"),
+    );
+
   async function restore() {
     if (!pending || working) return;
     working = true;
-    const data = pending;
+    const data = pending,
+      { same, other } = data.here,
+      leave = new Set(same);
+    if (other.size && !$("#restoreOther").checked)
+      for (const id of other) leave.add(id);
     pending = null;
     d.close();
     const work = localTask("restore", T("還原 PDF 和筆記"));
     let result;
     try {
       work.step(T("寫入本機資料庫"), 0.35);
-      result = await MarginBackup.merge(db, data);
+      result = await MarginBackup.merge(db, data, leave);
+      fetched.clear();
     } catch (e) {
       work.stop();
       return toast(T("還原失敗，原有的論文和筆記沒有變動。請確認可用空間。"));
@@ -420,7 +590,9 @@ const LibraryTools = (() => {
     AutoBackup.changed();
     if (result.empty)
       for (const [k, v] of Object.entries(data.settings)) savePreference(k, v);
-    const done = T("已還原 {0} 篇論文", result.count);
+    const done = result.count
+      ? T("已還原 {0} 篇論文", result.count)
+      : T("備份裡的論文這裡都有了");
     try {
       await Shelf.refresh();
     } catch {
@@ -434,14 +606,13 @@ const LibraryTools = (() => {
       toast(T("還原完成。重新整理後套用備份的閱讀設定。"));
   }
   function init() {
-    $("#librarySettings").onclick = view;
     $("#backupInput").onchange = (e) => {
       const file = e.target.files[0];
       e.target.value = "";
-      inspect(file);
+      if (file) inspect(async () => ({ file }));
     };
     startOffline();
   }
-  return { init, view };
+  return { init, view, addParts, showDrive };
 })();
 queueMicrotask(LibraryTools.init);

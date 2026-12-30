@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { request } from "node:http";
+import { Agent, request } from "node:http";
 import { createReader, origin } from "../scripts/local.mjs";
 
 const address = new URL(origin).host,
@@ -18,6 +18,8 @@ const until = async (ready) => {
 };
 async function serve(t, google = nothing) {
   const server = createReader(google);
+  let connections = 0;
+  server.on("connection", () => connections++);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
@@ -59,7 +61,7 @@ async function serve(t, google = nothing) {
       headers: json,
       body: JSON.stringify(data),
     });
-  return { ask, load, post };
+  return { ask, load, post, connections: () => connections };
 }
 
 test("Files arrive whole, with their type and the rules for the page", async (t) => {
@@ -113,13 +115,19 @@ test("Nothing else is answered: other files, other names, other ways to ask", as
   }
 });
 test("A question that is far too long is refused, and the server goes on", async (t) => {
-  const { ask, load } = await serve(t);
+  const { ask, load, connections } = await serve(t);
   const options = { method: "POST", headers: json },
-    long = "x".repeat(200000);
+    long = "x".repeat(3000000),
+    agent = new Agent({ keepAlive: true, maxSockets: 1 });
+  t.after(() => agent.destroy());
   assert.equal(
-    (await load("/api/gemini", { ...options, body: long })).status,
+    (await load("/api/gemini", { ...options, body: long, agent })).status,
     413,
   );
+  // The connection stays. If it broke while the browser is still sending, the
+  // answer could get lost.
+  assert.equal((await load("/", { agent })).status, 200);
+  assert.equal(connections(), 1);
   // Without telling the length first, in small pieces.
   const { req, reply } = ask("/api/gemini", options);
   req.on("error", () => {});

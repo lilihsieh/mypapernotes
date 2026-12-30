@@ -104,8 +104,8 @@ const MarginBackup = (() => {
         }),
       };
     }
-    const bytes = new TextEncoder().encode(
-      JSON.stringify({
+    return container(
+      {
         version: 1,
         id: crypto.randomUUID(),
         docs,
@@ -114,8 +114,12 @@ const MarginBackup = (() => {
         extras: data.extras || [],
         settings: allowedPreferences(settings),
         created: new Date().toISOString(),
-      }),
+      },
+      pdfs,
     );
+  }
+  function container(details, pdfs) {
+    const bytes = new TextEncoder().encode(JSON.stringify(details));
     require(bytes.length <= 0xffffffff);
     const header = new Uint8Array(12);
     header.set(magic);
@@ -126,9 +130,46 @@ const MarginBackup = (() => {
   }
   // Every PDF has to be in the file exactly as it was when the backup was made.
   async function verify(file) {
-    const { report } = await decode(file);
-    if (report.damaged.length) throw unreadable(report.damaged[0]);
+    const { docs, report } = await decode(file),
+      lost = report.alone ? docs.map((p) => p.title) : report.damaged;
+    if (lost.length) throw unreadable(lost[0]);
     return report;
+  }
+  // For a place that keeps every PDF only once: the papers' details as a file of
+  // their own, and the PDFs by their checksum.
+  async function apart(file) {
+    const { data, start } = await details(file),
+      pdfs = new Map();
+    let at = start;
+    for (const { title, file: meta } of data.docs)
+      if (meta)
+        pdfs.set(meta.sum, { title, file: file.slice(at, (at += meta.size)) });
+    return { head: file.slice(0, start), pdfs, count: data.docs.length };
+  }
+  // The other way round. "find" gets a PDF by its checksum. A paper whose PDF is
+  // gone keeps its text and notes, and its title is in "missing".
+  async function together(head, find) {
+    const { data } = await details(head),
+      papers = data.docs.filter((paper) => paper.file),
+      pdfs = [],
+      missing = [];
+    for (const [n, paper] of papers.entries()) {
+      const file = await find(paper.file.sum, n, papers.length);
+      if (file?.size === paper.file.size) pdfs.push(file);
+      else {
+        paper.file = null;
+        missing.push(paper.title);
+      }
+    }
+    return { file: container(data, pdfs), missing };
+  }
+  // The PDFs that are already here, by their checksum.
+  async function pdfsOf(db) {
+    const found = new Map();
+    for (const { file } of (await snapshot(db)).docs)
+      if (file instanceof Blob && file.size)
+        found.set(await checksum(file).catch(() => ""), file);
+    return found;
   }
   // A backup that cannot be restored would be worse than none, so it is read
   // back the way a restore does before anyone relies on it.
@@ -257,6 +298,12 @@ const MarginBackup = (() => {
     const { data, start } = await details(file),
       report = { old: false, damaged: [], doubtful: [], repaired: 0 };
     let offset = start;
+    // In Google Drive the notes are a file of their own. Somebody may have taken
+    // just that one, and it still has everything but the PDFs.
+    if (start === file.size && data.docs.some((paper) => paper?.file)) {
+      report.alone = true;
+      for (const paper of data.docs) if (paper) paper.file = null;
+    }
     const ids = new Set(),
       folderIds = new Set();
     for (const record of data.docs) {
@@ -377,9 +424,46 @@ const MarginBackup = (() => {
     }
     return [...kept];
   }
-  async function merge(db, data) {
+  // Which papers of a backup are already here with everything that is in the
+  // backup ("same"), and which have been changed in different ways ("other").
+  async function compare(db, { docs, descriptions, extras = [] }) {
+    const { summaries } = await Catalog.browse(db),
+      here = new Map(summaries.map((entry) => [entry.id, entry])),
+      there = new Map([...descriptions, ...extras]),
+      same = new Set(),
+      other = new Set();
+    // Only the lines and cells that the reader has filled in.
+    const texts = ({ brief, cells } = {}) => ({
+      ...cells,
+      ...(brief?.by === "me" && { "own line": brief.text }),
+    });
+    for (const paper of docs) {
+      const entry = here.get(paper.id),
+        stored = entry && (await Catalog.read(db, paper.id));
+      if (!stored) continue;
+      Records.clean(stored);
+      const own = texts(entry.study),
+        study = texts(there.get(Catalog.studyKey(paper.id))),
+        all =
+          Versions.covers(stored, paper) &&
+          entry.description.includes(there.get(paper.id) || "") &&
+          Object.entries(study).every(([key, text]) => own[key] === text) &&
+          (!paper.file || (await alike(stored.file, paper.file)));
+      (all ? same : other).add(paper.id);
+    }
+    return { same, other };
+  }
+  const alike = async (a, b) =>
+    a?.size === b.size &&
+    (await Promise.all([a, b].map(checksum)).then(
+      ([one, two]) => one === two,
+      () => false,
+    ));
+  // The papers in "leave" are here already and are not stored again.
+  async function merge(db, data, leave = new Set()) {
     const loaded = [];
-    for (const paper of data.docs) loaded.push(await load(paper));
+    for (const paper of data.docs)
+      if (!leave.has(paper.id)) loaded.push(await load(paper));
     // All writes commit together. Existing papers, annotations and folders are never overwritten.
     const tx = db.transaction(
         ["docs", "summaries", "folders", "descriptions"],
@@ -398,25 +482,39 @@ const MarginBackup = (() => {
       ]);
       const empty = !keys.length && !existing.length,
         taken = new Set(keys),
-        newIds = new Map();
-      let next = Date.now(),
-        copies = 0;
+        newIds = new Map([...leave].map((id) => [id, id])),
+        added = new Set();
+      let next = Date.now();
       for (const record of loaded) {
         let id = record.id;
         if (taken.has(id) || id < 0) {
-          copies++;
           while (taken.has(next) || data.docs.some((p) => p.id === next))
             next++;
           id = next++;
         }
         taken.add(id);
+        added.add(id);
         newIds.set(record.id, id);
         const paper = { ...record, id };
         docs.add(paper);
         summaries.add(Catalog.summary(paper));
       }
-      const names = new Set(existing.map((f) => Catalog.normalize(f.name)));
+      const names = new Set();
       for (const folder of data.folders) {
+        const ids = [...new Set(folder.paperIds.map((id) => newIds.get(id)))],
+          known = existing.find(
+            (f) => Catalog.normalize(f.name) === Catalog.normalize(folder.name),
+          );
+        // A folder with this name is already here. It gets the papers that have
+        // just been added. What the reader has taken out of it stays out.
+        if (known) {
+          const more = ids.filter(
+            (id) => added.has(id) && !known.paperIds.includes(id),
+          );
+          known.paperIds = [...known.paperIds, ...more];
+          if (more.length) folders.put(known);
+          continue;
+        }
         let name = folder.name,
           n = 1;
         while (names.has(Catalog.normalize(name))) {
@@ -424,30 +522,26 @@ const MarginBackup = (() => {
           name = folder.name.slice(0, 64 - suffix.length) + suffix;
         }
         names.add(Catalog.normalize(name));
-        folders.add({
-          name,
-          color: folder.color,
-          paperIds: [...new Set(folder.paperIds.map((id) => newIds.get(id)))],
-        });
+        folders.add({ name, color: folder.color, paperIds: ids });
       }
       for (const [key, value] of data.descriptions) {
-        if (key === "unattached")
+        if (key !== "unattached") {
+          if (!leave.has(key)) descriptions.add(value, newIds.get(key));
+        } else if (!unattached?.includes(value))
           descriptions.put(
             [unattached, value].filter(Boolean).join("\n\n"),
             key,
           );
-        else descriptions.add(value, newIds.get(key));
       }
       for (const [key, value] of data.extras || []) {
-        if (!key.startsWith("study:")) descriptions.put(value, key);
-        else {
-          const id = newIds.get(Number(key.slice(6)));
-          descriptions.put(value, Catalog.studyKey(id));
-        }
+        const id = Number(key.match(/^study:(.+)$/)?.[1]);
+        if (!id) descriptions.put(value, key);
+        else if (!leave.has(id))
+          descriptions.put(value, Catalog.studyKey(newIds.get(id)));
       }
       descriptions.put(crypto.randomUUID(), Catalog.versionKey);
       await finished;
-      return { empty, copies, count: data.docs.length };
+      return { empty, count: added.size };
     } catch (e) {
       try {
         tx.abort();
@@ -463,8 +557,12 @@ const MarginBackup = (() => {
     create,
     verify,
     mark,
+    apart,
+    together,
+    pdfsOf,
     download,
     decode,
+    compare,
     merge,
     load,
     repair,

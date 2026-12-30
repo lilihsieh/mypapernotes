@@ -7,18 +7,19 @@ const englishText = {
   "My Paper Notes 雙語論文閱讀器": "My Paper Notes — Research Reader",
   "My Paper Notes 首頁": "My Paper Notes home",
   回到我的論文: "Back to my library",
-  "搜尋論文、作者、筆記或資料夾": "Search papers, authors, notes or folders",
+  "搜尋我的論文、作者、筆記或資料夾":
+    "Search my papers, authors, notes or folders",
+  搜尋我的論文和筆記: "Search my library",
   我的論文: "My library",
   "連接 Gemini": "Connect Gemini",
   "匯入 PDF": "Import PDF",
   個人設定: "Profile",
   網站語言: "Language of this site",
-  "備份、還原與離線設定": "Backup, restore and offline settings",
-  備份與設定: "Backup and settings",
   新增資料夾: "New folder",
-  "搜尋論文，或從你的論文找相關研究":
-    "Search for papers, or find studies related to yours",
-  找論文: "Find papers",
+  "從學術資料庫搜尋，或從你的論文找相關研究":
+    "Search academic databases, or find studies related to yours",
+  找學術論文: "Find academic papers",
+  "關鍵字、標題或 DOI": "Keywords, title or DOI",
   資料夾: "Folders",
   依閱讀狀態顯示論文: "Show papers by reading status",
   篩選論文: "Filter papers",
@@ -134,6 +135,14 @@ const englishText = {
   "未辨識到章節小標，已連續顯示全文。":
     "No section headings were found. The full text is shown in one piece.",
   出版資訊: "Publication details",
+  註腳: "Footnotes",
+  移到註腳: "Go to the footnotes",
+  回到內文: "Back to the text",
+  看註腳: "Show the footnote",
+  圖表裡的文字: "Text in this figure",
+  放大圖片: "Enlarge",
+  "放大圖片：{0}": "Enlarge: {0}",
+  "在 PDF 中查看": "Show in the PDF",
   書籤: "Bookmarks",
   管理資料夾: "Manage folders",
   引用這篇論文: "Cite this paper",
@@ -158,6 +167,8 @@ const englishText = {
   搜尋這篇論文: "Search this paper",
   "搜尋關鍵字…": "Search for a keyword…",
   段落譯文: "Translated paragraph",
+  "還有 {0} 段，請輸入更多字。":
+    "{0} more paragraphs. Type more words to narrow it down.",
   沒有符合的段落: "No matching paragraphs",
   研究問題: "Research question",
   研究方法: "Methodology",
@@ -283,6 +294,8 @@ const englishText = {
   "PDF 匯入完成": "PDF imported",
   "儲存失敗，請檢查瀏覽器空間。":
     "Could not save. Check the browser’s storage space.",
+  "有些文字的資料無法載入，請檢查網路連線，再匯入一次。":
+    "Some of its characters could not be loaded. Check your internet connection, then import it again.",
   "無法讀取，請確認是未加密的 PDF。":
     "Could not read this file. Make sure that it is a PDF without a password.",
   "已匯入 {0} 篇論文": "Imported {0:paper|papers}",
@@ -415,8 +428,12 @@ const englishText = {
   "（完整跨頁段落）": " (the whole paragraph across pages)",
   等待翻譯: "Waiting to be translated",
   取消排隊: "Do not translate",
+  先前的譯文: "Earlier translations",
   保有標記的先前譯文: "Earlier translation with your highlights",
   重新翻譯: "Translate again",
+  翻譯整段: "Translate the whole paragraph",
+  目前的譯文只有這一段的一部分:
+    "This translation has only a part of the paragraph",
   "重新翻成{0}": "Translate into {0} again",
   "沒有可翻譯的文字。": "There is no text to translate.",
   此段: "this paragraph",
@@ -482,8 +499,8 @@ const englishText = {
     "The browser needs your permission once more to save to “{0}”. Choose “{1}”, and it will not ask again.",
   "自動備份沒有成功。": "The automatic backup did not work. ",
   "自動備份停住了。": "Automatic backup has stopped. ",
-  "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「備份與設定」匯出一份備份。":
-    "The browser cannot read or save the record of your backups. Your papers and notes have not changed. Reload the page, or export a backup under “Backup and settings”.",
+  "瀏覽器讀不到或存不了自動備份的紀錄。論文和筆記沒有變動。請重新整理網頁，或到「個人設定」的「備份」匯出一份備份檔。":
+    "The browser cannot read or save the record of your backups. Your papers and notes have not changed. Reload the page, or export a backup file under “Profile” → “Backup”.",
   "正在自動備份…": "Backing up…",
   "上次自動備份：": "Last automatic backup: ",
   "上次送出下載：": "Last download: ",
@@ -517,8 +534,79 @@ const englishText = {
   "沒看到檔案時，": "If you do not see the file, ",
   "太久沒打開的網站，Safari 可能會清掉裡面的資料。長時間不用之前，請先按「立即備份」。":
     "Safari may clear the data of sites that you have not opened for a while. Choose “Back up now” before a long break.",
-  "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「還原備份」，選日期最新的檔案。":
-    "Saved in the folder “{0}” on your computer. While the website is open, changes are backed up automatically. Every backup is a new file, and older ones are only cleared away once the new one can be read back. Backups of the last {1} days stay. When you need one, choose “Restore backup” and pick the file with the latest date.",
+  "存在電腦的「{0}」資料夾。網站開著時，有變動就會自動備份。每次都存成新檔案，確認讀得回來才清掉舊的，保留最近 {1} 天。需要時按「從檔案還原」，選日期最新的檔案。":
+    "Saved in the folder “{0}” on your computer. While the website is open, changes are backed up automatically. Every backup is a new file, and older ones are only cleared away once the new one can be read back. Backups of the last {1} days stay. When you need one, choose “Restore from a file” and pick the one with the latest date.",
+
+  // Google Drive
+  "Google Drive 備份": "Backup in Google Drive",
+  "把所有論文、筆記和畫線備份到你自己的 Google Drive。換電腦，或瀏覽器裡的資料不見了，都可以從那裡還原。":
+    "Back up all papers, notes and highlights to your own Google Drive. You can restore them from there on a new computer, or when the browser has lost its data.",
+  "連接 Google Drive": "Connect Google Drive",
+  隱私權政策: "Privacy policy",
+  使用條款: "Terms of service",
+  "會打開 Google 的視窗，請選擇帳號並按「允許」。網站只看得到自己放進去的檔案，看不到你 Drive 裡的其他東西。檔案直接存進你的 Drive，不經過其他伺服器。":
+    "A window from Google opens. Choose your account and allow access. This site only sees the files it has put there, and nothing else in your Drive. The files go straight to your Drive without another server in between.",
+  "已連接 Google Drive。": "Google Drive is connected.",
+  "已連接 Google Drive": "Google Drive is connected",
+  "帳號：{0}": "Account: {0}",
+  "上次備份：{0}，共 {1} 篇論文。": "Last backup: {0}, with {1:paper|papers}. ",
+  "還沒有備份。": "There is no backup yet. ",
+  "之後有新的變動，請按「立即備份」。":
+    "There are new changes since then. Choose “Back up now”.",
+  "存在 Google Drive 的「My Paper Notes 備份」資料夾：每篇 PDF 一份，筆記每天一份，保留最近 14 天。網站開著時，有變動就會自動備份。Google 每次只授權約一小時，時間到了之後，要再按一次「立即備份」。":
+    "Saved in the folder “My Paper Notes backup” in Google Drive: every PDF once, and the notes once a day for the last 14 days. While the website is open, changes are backed up automatically. Google only gives permission for about an hour at a time. After that, choose “Back up now” once more.",
+  "在這裡刪除論文後，它的 PDF 仍會留在 Drive 裡，不需要時可以自己刪除。":
+    "When you delete a paper here, its PDF stays in Drive. You can delete it there yourself.",
+  "從 Google Drive 還原": "Restore from Google Drive",
+  中斷連接: "Disconnect",
+  "已中斷連接。備份都還在你的 Google Drive 裡。":
+    "Disconnected. Your backups are still in your Google Drive.",
+  設定備份: "Set up a backup",
+  "論文和筆記只存在這個瀏覽器，還沒有備份。":
+    "Your papers and notes are only in this browser and are not backed up yet.",
+  "上次備份到 Google Drive：{0}": "Last backup in Google Drive: {0}",
+  "正在備份到 Google Drive…": "Backing up to Google Drive…",
+  "已上傳 {0} / {1} 個 PDF": "{0} of {1} PDFs uploaded",
+  "有超過一天的變動還沒有備份。":
+    "Changes have been waiting for a backup for more than a day. ",
+  "沒有連接到 Google Drive，請再試一次。":
+    "Could not connect to Google Drive. Please try again.",
+  "Google 的授權時間到了，請再按一次。":
+    "Google’s permission has run out. Please try once more.",
+  "連不到 Google Drive，請檢查網路後再試一次。":
+    "Could not reach Google Drive. Check your connection and try again.",
+  "你沒有允許存取 Google Drive，所以不能備份到那裡。":
+    "You did not allow access to Google Drive, so nothing can be saved there.",
+  "瀏覽器擋住了 Google 的視窗，請再按一次。還是沒有出現的話，請允許這個網站開啟彈出式視窗。":
+    "The browser blocked the window from Google. Please try once more. If it still does not open, allow pop-ups for this site.",
+  "Google 的視窗關掉了，請再按一次。":
+    "The window from Google was closed. Please try once more.",
+  "你的 Google Drive 空間滿了。請清出空間，再按「再試一次」。":
+    "Your Google Drive is full. Free up some space, then choose “Try again”.",
+  "這個網站還沒有開通 Google Drive，請通知網站主人。":
+    "Google Drive is not switched on for this site. Please tell its owner.",
+  "管理這個 Google 帳號的學校或公司不開放這個功能，請改用個人的帳號。":
+    "The school or company that manages this Google account does not allow this. Please use a personal account.",
+  "Google Drive 現在沒有回應，稍後會再試一次。":
+    "Google Drive is not answering. The site tries again later.",
+  "Google Drive 沒有接受這次的要求（代碼 {0}）。":
+    "Google Drive did not accept this request (code {0}).",
+  "Google Drive 收到的檔案和原本的不一樣，稍後會再試一次。":
+    "The file that arrived in Google Drive is not the same. The site tries again later.",
+  "My Paper Notes 備份": "My Paper Notes backup",
+  "筆記備份 {0} {1}": "Notes backup {0} {1}",
+  "正在查看 Google Drive…": "Looking into Google Drive…",
+  "要還原哪一份？": "Which one do you want to restore?",
+  還原: "Restore",
+  "Google Drive 裡還沒有備份。": "There are no backups in Google Drive yet.",
+  "無法讀取 Google Drive 裡的備份。":
+    "Could not read the backups in Google Drive.",
+  "從 Google Drive 下載": "Downloading from Google Drive",
+  "下載 PDF {0} / {1}": "Downloading PDF {0} of {1}",
+  "這些論文的 PDF 已經不在 Google Drive 裡，只能還原文字和筆記：":
+    "The PDFs of these papers are no longer in Google Drive. Only their text and notes can be restored:",
+  "這個檔案只有筆記，沒有 PDF。要連 PDF 一起還原，請在「個人設定」的「備份」連接 Google Drive，再按「從 Google Drive 還原」。":
+    "This file has the notes but no PDFs. To restore the PDFs as well, connect Google Drive under “Profile” → “Backup” and choose “Restore from Google Drive”.",
 
   // Backup files
   "還原已取消，原有的論文和筆記保持不變。":
@@ -825,13 +913,20 @@ const englishText = {
   "準備離線資源中… 已存好 {0} / {1} 個檔案":
     "Getting ready for reading offline… {0} of {1} files stored",
   "請等論文載入完成。": "Wait until your papers have loaded.",
-  備份與移轉: "Backup and transfer",
+  設定分類: "Parts of the settings",
+  一般: "General",
+  備份: "Backup",
+  離線與安裝: "Offline",
+  備份檔: "Backup file",
+  其他備份方式: "Other ways to back up",
+  自動備份到這台電腦: "Automatic backup on this computer",
+  從檔案還原: "Restore from a file",
   "將所有 PDF、註記、筆記、畫線、譯文、AI 紀錄、書籤、閱讀進度及資料夾下載成一個備份檔。":
     "Download one backup file with all PDFs, descriptions, notes, highlights, translations, AI answers, bookmarks, reading progress and folders.",
   匯出所有論文和筆記: "Export all papers and notes",
   還原備份: "Restore backup",
-  "還原會合併資料，保留原有論文。相同 ID 的論文會另存一份。備份包含私人資料，請妥善保管。":
-    "Restoring adds to what you have and keeps your papers. A paper that is already here is added as a second copy. Backups contain private data, so keep them safe.",
+  "還原會保留這裡現有的論文和筆記，已經有的不會重複加入。備份包含私人資料，請妥善保管。":
+    "Restoring keeps the papers and notes you have here, and nothing is added twice. Backups contain private data, so keep them safe.",
   自動備份: "Automatic backup",
   儲存空間: "Storage",
   "正在檢查…": "Checking…",
@@ -882,8 +977,15 @@ const englishText = {
   "、{0} 個資料夾。": " and {0:folder|folders}.",
   "部分舊資料沒有 PDF 原檔，會保留文字及筆記。":
     "Some older papers have no PDF file. Their text and notes are kept.",
-  "會匯入所有內容，並保留現有的論文和筆記。重複 ID 的論文會另存一份，重名資料夾會加上編號。":
-    "Everything is imported, and the papers and notes you have now are kept. A paper that is already here is added as a second copy, and a folder with the same name gets a number.",
+  "這些論文和筆記這裡都有了，不會重複加入。":
+    "All of these papers and notes are already here, so nothing is added twice.",
+  "其中 {0} 篇和它們的筆記這裡已經有了，不會重複加入。":
+    "{0:of them is|of them are} already here with all notes and will not be added twice.",
+  "{0} 篇在這裡的內容和備份不同。把備份裡的版本另存一份：":
+    "{0:paper has|papers have} been changed since. Add the version from the backup as a second copy:",
+  "這裡現有的論文和筆記都會保留，同名的資料夾會合併。":
+    "The papers and notes you have here are kept, and folders with the same name are joined.",
+  備份裡的論文這裡都有了: "All papers of the backup are already here",
   合併並還原: "Add and restore",
   "無法讀取備份。": "Could not read the backup.",
   "還原 PDF 和筆記": "Restoring PDFs and notes",
@@ -1220,4 +1322,14 @@ const englishText = {
   "Gemini 只回傳英文原文，請重試翻譯。":
     "Gemini only sent back the English text. Retry the translation.",
   "沒有收到完整譯文。": "The translation did not arrive completely.",
+
+  // The paper as in an e-book
+  專心閱讀: "Focus on the text",
+  結束專心閱讀: "End focus",
+  "只留下文章，按 Esc 就會結束":
+    "Only the paper stays. Press Esc to bring everything back",
+  紙張: "Paper",
+  白色: "White",
+  米色: "Cream",
+  夜間: "Night",
 };

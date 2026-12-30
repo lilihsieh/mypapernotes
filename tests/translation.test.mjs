@@ -7,7 +7,9 @@ import "./language.mjs";
 import { clientSource, patient } from "./client.mjs";
 
 const src = (path) => readFileSync(path, "utf8");
-const T = Function(src("public/translation.js") + "\nreturn Translation")();
+const T = Function(
+  src("public/flow.js") + src("public/translation.js") + "\nreturn Translation",
+)();
 const model = "models/gemini-3.5-flash-lite";
 const secret = "33".repeat(32);
 const origin = "https://margin.invalid";

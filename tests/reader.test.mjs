@@ -166,7 +166,7 @@ test("Every visible paragraph has a control. Either half of a page-spanning para
     2,
   );
   assert.equal(html.match(/他們在公車上看書。/g).length, 1);
-  assert.ok(html.indexOf("他們在公車上看書。") < html.indexOf("Page 2"));
+  assert.ok(html.indexOf("他們在公車上看書。") < html.indexOf("第 2 頁"));
   await r.show(key, 1);
   html = r.html(true);
   assert.ok(html.indexOf("他們在公車上看書。") > html.indexOf("Page 2"));
@@ -285,7 +285,7 @@ test("Shared processing bar presents both endpoints and identifies estimates wit
     assert.doesNotMatch(html, /indeterminate/);
   }
 });
-test("While an earlier version is open in another tab, the page says so and does not look busy", async () => {
+test("The papers wait for all scripts. While an earlier version is open in another tab, the page says so and does not look busy", async () => {
   const app = src("app"),
     start = app.slice(
       app.indexOf("async function connect("),
@@ -295,13 +295,14 @@ test("While an earlier version is open in another tab, the page says so and does
   for (const early of [true, false]) {
     const busy = new Set(),
       said = [];
-    let later, blocked, open;
+    let later, blocked, open, loaded;
     const begin = Function(
       "Catalog",
       "setTimeout",
       "clearTimeout",
       "localTask",
       "Shelf",
+      "document",
       `let db = null, translationLanguage;
       const nothing = () => null, readPreference = nothing,
         savePreference = nothing, updateProfileTitle = nothing,
@@ -328,8 +329,14 @@ test("While an earlier version is open in another tab, the page says so and does
         message: (text) => said.push(text),
         refresh: async () => said.push("the papers"),
       },
+      { addEventListener: (type, ready) => (loaded = ready) },
     );
     const started = begin();
+    // The backup and other parts, which the papers need, are still missing.
+    await new Promise(setImmediate);
+    assert.equal(open, undefined);
+    loaded();
+    await new Promise(setImmediate);
     if (!early) later();
     assert.equal(busy.size, early ? 0 : 1);
     blocked();

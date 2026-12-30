@@ -332,11 +332,13 @@ test("Drawing the list again brings in what another tab saved in the open paper"
     to = script.indexOf("  function changed() {", from),
     doc = { id: 9, rev: "one" };
   let home = false,
-    rev = "one";
+    rev = "one",
+    drawn = 0;
   const refresh = Function(
     "Catalog",
     "Study",
     "Keeper",
+    "AutoBackup",
     "doc",
     "isHome",
     `let papers, wishes, folders, refreshToken = 0, db;
@@ -355,10 +357,13 @@ test("Drawing the list again brings in what another tab saved in the open paper"
     },
     { forgetNotes() {}, fillBriefs() {} },
     { sync: (paper) => asked.push(paper) },
+    // A library with its first paper may need a backup.
+    { draw: () => drawn++ },
     doc,
     () => home,
   );
   await refresh();
+  assert.equal(drawn, 1);
   assert.deepEqual(asked, []);
   rev = "two";
   await refresh();

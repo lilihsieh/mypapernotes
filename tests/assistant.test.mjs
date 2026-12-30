@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { desk, paperOf } from "./assistant.mjs";
+import { paper as typesetPaper, tools } from "./typeset.mjs";
 
 const words = "People read papers with a pen in their hand.";
 // Keeps the recognition of letters waiting until the test goes on.
@@ -411,6 +412,92 @@ test("A question after a long translation keeps what belongs to it", async () =>
   );
   assert.equal(refs.at(-1).t, whole.t);
   assert.ok(!refs.some((r) => r.t === "not there"));
+});
+test("A paragraph that was translated in two halves shows both, and the rest can be added", async () => {
+  // Two pages of a typeset paper. The paragraph in question is on both of them.
+  const { PaperOutline } = tools(),
+    read = await PaperOutline.read(typesetPaper().reader(), null),
+    tab = desk({ ...paperOf(), ...structuredClone(read) }, { auto: "off" }),
+    block = tab.layOut().find((b) => b.source.startsWith("Forty")),
+    { key, source, spans } = block,
+    [one, two] = spans.map(({ i, s, text }) => ({
+      name: "b" + i + "_" + s,
+      item: { source: text, i, history: [] },
+    }));
+  assert.equal(one.name, key);
+  const names = (html) =>
+    [...html.matchAll(/data-block="([^"]+)"/g)].map((m) => m[1]);
+  // Nothing yet, then only the second half, then both of them.
+  assert.doesNotMatch(tab.panel(key), /class="zh"/);
+  tab.doc.paragraphTranslations = {
+    [two.name]: { ...two.item, text: "後半段譯文" },
+  };
+  let html = tab.panel(key);
+  assert.deepEqual(names(html), [two.name]);
+  assert.match(html, /data-p="1"[^>]*>後半段譯文/);
+  assert.match(html, /翻譯整段/);
+  assert.doesNotMatch(html, /重新翻譯/);
+  tab.doc.paragraphTranslations[one.name] = { ...one.item, text: "前半段譯文" };
+  html = tab.panel(key);
+  assert.deepEqual(names(html), [one.name, two.name]);
+  assert.match(html, /重新翻譯/);
+  assert.doesNotMatch(html, /翻譯整段|先前的譯文/);
+  // The whole paragraph is translated anew. What is marked in the old
+  // translations can still be opened, and nothing else of them is shown.
+  tab.doc.marks.push({
+    i: 1,
+    t: "後半",
+    color: "mint",
+    ranges: [{ i: 1, layer: 2, block: two.name, s: 0, e: 2, t: "後半" }],
+  });
+  await tab.redo(key);
+  await tab.settle();
+  assert.deepEqual(
+    tab.sent.filter((x) => x.kind === "translate").map((x) => x.text),
+    [source],
+  );
+  html = tab.panel(key);
+  assert.deepEqual(names(html), [key, two.name]);
+  assert.match(html, /保有標記的先前譯文/);
+  assert.match(html, /<mark[^>]* mint[^>]*>後半<\/mark>/);
+  assert.equal(tab.doc.paragraphTranslations[key].text, "譯文");
+});
+test("A translation of words that are no longer in the paragraph is kept as an earlier one", async () => {
+  const { PaperOutline } = tools(),
+    read = await PaperOutline.read(typesetPaper().reader(), null),
+    tab = desk({ ...paperOf(), ...structuredClone(read) }),
+    block = tab.layOut().find((b) => b.source.startsWith("Figure 1")),
+    { i, s } = block,
+    name = "b" + i + "_" + (s - 5);
+  tab.doc.paragraphTranslations = {
+    [name]: {
+      source: "Words of the drawing",
+      text: "圖中文字",
+      i,
+      history: [],
+    },
+  };
+  // As long as there is nothing better, it stands where a translation stands.
+  let html = tab.panel(block.key);
+  assert.match(html, /圖中文字/);
+  assert.match(html, /翻譯整段/);
+  assert.doesNotMatch(html, /先前的譯文/);
+  // The first sentence of the paragraph has a translation of its own.
+  tab.doc.paragraphTranslations["b" + i + "_" + s] = {
+    source: block.source.slice(0, 60),
+    text: "圖一",
+    i,
+    history: [],
+  };
+  html = tab.panel(block.key);
+  assert.match(html, /圖一[\s\S]*先前的譯文[\s\S]*圖中文字[\s\S]*翻譯整段/);
+  // And so it does when the whole paragraph has one.
+  tab.store(block.key, "圖一：學生記得什麼");
+  html = tab.panel(block.key);
+  assert.match(
+    html,
+    /圖一：學生記得什麼[\s\S]*先前的譯文[\s\S]*圖中文字[\s\S]*重新翻譯/,
+  );
 });
 test("Text of a translation leads to the paragraph that was translated, or to no source at all", async () => {
   const paper = paperOf(

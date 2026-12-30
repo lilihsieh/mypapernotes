@@ -235,6 +235,11 @@ section {
 .bar b {
   color: var(--g);
 }
+/* The reader keeps the visible text in its place without the browser's help,
+   which not every browser gives. */
+#scroll {
+  overflow-anchor: none;
+}
 nav,
 #scroll,
 #side {
@@ -514,6 +519,9 @@ dialog {
   color: inherit;
   line-height: 1.65;
 }
+dialog:focus {
+  outline: none;
+}
 dialog::backdrop {
   background: #33333344;
 }
@@ -632,6 +640,12 @@ canvas {
   }
   #tabs {
     padding: 0 7px;
+  }
+}
+/* Where there is little room, this one is in the window of the type settings. */
+@container paper (max-width: 690px) {
+  #tools .focus-button:not(.active) {
+    display: none;
   }
 }
 @container paper (max-width: 630px) {
@@ -1198,6 +1212,63 @@ article .zh {
   font-weight: 600;
   font-size: 14px;
 }
+.paper-row {
+  grid-template-columns: 3em 1fr;
+}
+.paper-row > div {
+  display: flex;
+  gap: 6px;
+}
+.paper-choice {
+  flex: 1;
+  gap: 6px;
+  padding: 5px 4px;
+  font-size: 14px;
+}
+.paper-choice i {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  font:
+    600 14px/1 Serif4,
+    Georgia,
+    serif;
+  background: #fffffd;
+  color: #333;
+}
+.paper-choice[data-paper="cream"] i {
+  background: #f8f1e2;
+  color: #3b3228;
+}
+.paper-choice[data-paper="night"] i {
+  background: #1c1c1e;
+  color: #dad6cd;
+}
+.paper-choice[aria-pressed="true"] {
+  font-weight: 600;
+}
+.paper-choice[aria-pressed="true"] i {
+  box-shadow:
+    0 0 0 2px var(--paper),
+    0 0 0 4px var(--g);
+}
+@media (max-width: 365px) {
+  .paper-choice {
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 7px 2px 4px;
+  }
+}
+.type-settings .focus-choice {
+  width: 100%;
+  margin: 10px 0 0;
+  padding: 9px;
+  border: 1px solid var(--line-strong);
+}
 .type-footer {
   padding-top: 12px;
   margin-top: 8px;
@@ -1281,15 +1352,25 @@ nav .toc-hint {
 }
 .paper-heading {
   display: block;
-  font-size: 1.3em;
-  font-weight: 600;
-  line-height: 1.36;
-  letter-spacing: 0;
+  font-size: 1.5em;
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: -0.01em;
   color: var(--g);
-  margin: 1.2em 0 0.42em;
+  margin: 1.9em 0 0.55em;
+  break-after: avoid;
 }
-.paper-heading:not([aria-level="2"]) {
-  font-size: 1.13em;
+.paper-heading[aria-level="3"] {
+  font-size: 1.24em;
+  margin: 1.6em 0 0.5em;
+}
+.paper-heading:is([aria-level="4"], [aria-level="5"], [aria-level="6"]) {
+  font-size: 1.08em;
+  margin: 1.4em 0 0.35em;
+}
+/* A heading directly below another one belongs to it. */
+.paper-heading + .paper-heading {
+  margin-top: 0.5em;
 }
 .paper-heading:first-child {
   margin-top: 0.55em;
@@ -1426,10 +1507,20 @@ nav .toc-hint {
 .article-author:empty {
   display: none;
 }
-.paper-byline + .paper-heading {
-  margin-top: 1.15em;
-  padding-top: 0.85em;
-  border-top: 1px solid var(--line);
+.paper-authors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9em 2.2em;
+  margin: 0 0 1.4em;
+  padding: 0 0 1.5em;
+  border-bottom: 1px solid var(--line);
+}
+.paper-text .paper-authors .paper-byline {
+  margin: 0;
+  line-height: 1.6;
+}
+.paper-text .paper-authors .paper-byline:first-child {
+  color: var(--g);
 }
 .paper-heading {
   font-family: Serif4, Georgia, serif;
@@ -1679,8 +1770,329 @@ button.note-quote {
   }
 }
 
-.paper-text .heading-sep {
+/* The page has these spaces between the pieces of a word. */
+.paper-text .gone {
   display: none;
+}
+.paper-text .hyphen::before {
+  content: "-";
+}
+.paper-text :is(sup, sub) {
+  font-size: 0.72em;
+  line-height: 0;
+  letter-spacing: 0;
+}
+.paper-text .note-sign {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 0.6em 0.3em;
+  margin: 0 -0.12em;
+  border-radius: 5px;
+}
+.paper-text .note-sign:is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+
+#pop.footnote {
+  width: min(420px, calc(100vw - 16px));
+  padding: 10px 12px 8px;
+}
+.footnote p {
+  margin: 0 0 6px;
+  padding: 0 2px;
+  max-height: 38vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font:
+    16px/1.6 Serif4,
+    Georgia,
+    serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.footnote a {
+  color: inherit;
+}
+.paper-text .note-back {
+  display: inline-flex;
+  vertical-align: middle;
+  margin: -6px 0 -6px 2px;
+  padding: 5px;
+  text-indent: 0;
+  color: var(--muted);
+}
+.note-back svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* The reader can choose the colour of the paper, as in an e-book. The library
+   and the windows keep theirs. */
+body:not(.at-library):is([data-paper="cream"], [data-paper="night"])
+  > :is(header, main) {
+  --soft: color-mix(in srgb, var(--g) 6%, var(--paper));
+  --hover: color-mix(in srgb, var(--g) 12%, var(--paper));
+  --line: color-mix(in srgb, var(--g) 18%, var(--paper));
+  --line-strong: color-mix(in srgb, var(--g) 36%, var(--paper));
+  background: var(--paper);
+}
+body[data-paper="cream"]:not(.at-library) > :is(header, main) {
+  --g: #3b3228;
+  --paper: #f8f1e2;
+  --muted: #716453;
+  --dark-hover: #241d16;
+}
+body[data-paper="night"]:not(.at-library) > :is(header, main) {
+  --g: #dad6cd;
+  --paper: #1c1c1e;
+  --muted: #a5a096;
+  --dark-hover: #f3f0e8;
+  color-scheme: dark;
+}
+body:not(.at-library) > main {
+  color: var(--g);
+}
+body[data-paper="night"]:not(.at-library) :is(nav, #scroll, #side) {
+  scrollbar-color: #555 transparent;
+}
+/* What is dark on white elsewhere is light on dark here, and the other way
+   round. The colours of a marker need dark letters in any case. */
+body[data-paper="night"]:not(.at-library)
+  > :is(header, main)
+  :is(.green, #readToggle, [data-speaking]) {
+  color: var(--paper);
+}
+body[data-paper="night"]:not(.at-library) > main mark:not(.no-fill) {
+  color: #2b2b2b;
+}
+body[data-paper="night"]:not(.at-library) > main .session-only {
+  color: #e2bf7c;
+}
+body[data-paper="night"]:not(.at-library) > main .flash {
+  animation-name: fade-night;
+}
+@keyframes fade-night {
+  from {
+    background: #5b4a1c;
+  }
+  to {
+    background: transparent;
+  }
+}
+body[data-paper="night"]:not(.at-library) > main .figure-picture img,
+body[data-paper="night"]:not(.at-library) > main canvas {
+  mix-blend-mode: normal;
+  filter: brightness(0.86);
+}
+body[data-paper="night"]:not(.at-library) > main .paper-formula img {
+  mix-blend-mode: screen;
+  filter: invert(1) hue-rotate(180deg);
+}
+
+/* Nothing but the paper. A thin line shows how much has been read. */
+body.focus:not(.at-library) header {
+  display: none;
+}
+body.focus:not(.at-library) main,
+body.focus:not(.at-library) main > aside {
+  height: 100dvh;
+}
+body.focus #reader > section {
+  position: relative;
+}
+body.focus #reader > section::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 54px;
+  left: 0;
+  width: var(--read, 0%);
+  height: 2px;
+  background: var(--g);
+}
+
+/* The buttons beside a paragraph wait in the background until it is read. */
+@media (hover: hover) {
+  body.focus
+    .reader-paragraph:not(:hover)
+    > :is(.para-speak:not([data-speaking]), .para-panel > .para-translate) {
+    opacity: 0.3;
+  }
+}
+
+/* Figures, tables and formulas between the paragraphs. */
+.paper-figure {
+  margin: 2em 0 2.1em;
+  padding: 0;
+}
+.figure-picture {
+  display: block;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 100%;
+  border-radius: 4px;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.figure-picture:hover {
+  background: none;
+}
+.figure-picture:empty {
+  background: var(--soft);
+}
+.figure-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* White paper takes the colour of the page. */
+  mix-blend-mode: multiply;
+}
+.paper-figure figcaption {
+  margin: 0.95em 0 0;
+}
+.paper-flow figcaption .reader-paragraph {
+  margin: 0;
+}
+.paper-text figcaption .body-copy {
+  font-size: 0.93em;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.paper-text .figure-text {
+  margin: 0.45em 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.paper-text .figure-text summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px 0;
+  font:
+    400 13px/1.5 Inter,
+    system-ui,
+    sans-serif;
+  color: var(--muted);
+}
+.figure-text summary > svg {
+  width: 15px;
+  height: 15px;
+  margin-left: 0;
+}
+.figure-text p {
+  margin: 0.3em 0 0;
+  line-height: 1.65;
+}
+.paper-formula {
+  position: relative;
+  margin: 1.25em 0;
+}
+/* The words of a formula are there to be marked and copied. The picture shows
+   how they belong together. */
+.formula-words {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.paper-formula:has(.ink) .figure-picture {
+  box-shadow: 0 0 0 4px #ffe994;
+}
+.paper-formula.no-picture .formula-words {
+  position: static;
+  display: block;
+  opacity: 1;
+  text-align: center;
+}
+/* What the journal prints in a frame of its own. The buttons beside its
+   paragraphs stay in line with all the others. */
+.paper-box {
+  --inset: 22px;
+  margin: 1.9em 0 2em;
+  padding: 1.15em var(--inset) 0.5em;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.paper-box .paper-heading {
+  font-size: 1.05em;
+}
+.paper-box .paper-heading:first-child {
+  margin-top: 0;
+}
+.paper-flow .paper-box .reader-paragraph {
+  margin-bottom: 0.8em;
+}
+.paper-text .paper-box .body-copy {
+  font-size: 0.96em;
+  line-height: 1.65;
+}
+/* Lists and references go on further to the right than they begin. */
+.reader-paragraph.item > .body-copy {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+}
+.paper-flow .reader-paragraph.item {
+  margin-bottom: 0.7em;
+}
+.reader-paragraph.reference > .body-copy {
+  padding-left: 2em;
+  text-indent: -2em;
+  font-size: 0.96em;
+  line-height: 1.6;
+}
+.paper-flow .reader-paragraph.reference {
+  margin-bottom: 0.75em;
+}
+.paper-notes {
+  margin: 2.6em 0 0;
+  padding: 0.4em 0 0;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 22px;
+}
+.paper-notes h2 {
+  font-size: 1.24em;
+  margin: 1em 0 0.7em;
+}
+.paper-flow .reader-paragraph.note {
+  margin-bottom: 0.7em;
+}
+.paper-text .reader-paragraph.note > .body-copy {
+  font-size: 0.93em;
+  line-height: 1.65;
+}
+dialog.figure-view {
+  width: min(1240px, 96vw);
+}
+.figure-large {
+  overflow: auto;
+  max-height: 72vh;
+  background: #fff;
+  border-radius: 6px;
+  cursor: zoom-in;
+}
+.figure-large img {
+  display: block;
+  width: 100%;
+  max-height: 70vh;
+  object-fit: contain;
+}
+.figure-large.closer {
+  cursor: zoom-out;
+}
+.figure-large.closer img {
+  width: 220%;
+  max-height: none;
+}
+.figure-words {
+  font-size: 15px;
+  line-height: 1.6;
+  max-height: 20vh;
+  overflow: auto;
 }
 #memoContext .row {
   gap: 7px;
@@ -1771,7 +2183,7 @@ button.note-quote {
 .reader-paragraph .para-translate {
   position: absolute;
   top: 0.08em;
-  right: -38px;
+  right: calc(-38px - var(--inset, 0px));
   width: 32px;
   height: 32px;
   padding: 0;
@@ -1908,7 +2320,7 @@ dialog p {
   .reader-paragraph .para-translate {
     width: 35px;
     height: 35px;
-    right: -41px;
+    right: calc(-41px - var(--inset, 0px));
     top: 0;
   }
 }
@@ -2097,7 +2509,7 @@ mark.ink.ink-underline.has-note {
 .reader-paragraph .para-speak {
   position: absolute;
   top: 0.08em;
-  right: -73px;
+  right: calc(-73px - var(--inset, 0px));
   width: 33px;
   height: 33px;
   padding: 0;
@@ -2221,14 +2633,17 @@ mark.ink.ink-underline.has-note {
     padding-left: 44px;
     padding-right: 45px;
   }
+  .paper-box {
+    --inset: 14px;
+  }
   .reader-paragraph .para-speak {
-    left: -40px;
+    left: calc(-40px - var(--inset, 0px));
     right: auto;
     width: 35px;
     height: 35px;
   }
   .para-panel > .zh > .para-speak {
-    left: -43px;
+    left: calc(-43px - var(--inset, 0px));
   }
   #readPlayer:not([hidden]) {
     gap: 8px;
@@ -2272,8 +2687,12 @@ mark.ink.ink-underline.has-note {
   margin-left: auto;
   color: var(--g);
 }
-#publication[open] > summary svg:last-child {
-  transform: rotate(180deg);
+/* The sign in front of the words stays where it is. Only the arrow turns. */
+#publication > summary > svg {
+  margin-left: 0;
+}
+#publication > summary > svg:first-child {
+  transform: none;
 }
 #publication .publication-body {
   font-size: max(0.95em, 16px);

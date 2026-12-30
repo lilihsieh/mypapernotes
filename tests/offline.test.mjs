@@ -165,12 +165,14 @@ function settings(web, options) {
     "AutoBackup",
     "I",
     "db",
+    "Drive",
+    "profileSettings",
     readFileSync("public/library-tools.js", "utf8") +
       "\nreturn { LibraryTools }",
   )(
     { addEventListener() {} },
     { serviceWorker: known },
-    { open: true },
+    { open: true, querySelectorAll: () => [] },
     (name) => (nodes[name] ??= {}),
     fast,
     () => {},
@@ -178,10 +180,13 @@ function settings(web, options) {
     { draw() {} },
     () => "",
     {},
+    { offered: false },
+    (part) =>
+      LibraryTools.addParts({ dataset: {}, insertAdjacentHTML() {} }, part),
   );
   return {
     known,
-    open: () => (LibraryTools.init(), LibraryTools.view()),
+    open: () => (LibraryTools.init(), LibraryTools.view("offline")),
     text: () => nodes["#offlineStatus"]?.textContent,
     retry: () => nodes["#retryOffline"].onclick(),
     offered: () => !nodes["#retryOffline"].hidden,

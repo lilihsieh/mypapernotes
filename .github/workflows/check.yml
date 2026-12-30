@@ -15,4 +15,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npm run check
+      - run: npm run check 2>&1 | tee "$RUNNER_TEMP/check.log"
+        shell: bash
+      # What went wrong stands beside the run, also for those who are not signed
+      # in.
+      - if: failure()
+        run: |
+          log="$RUNNER_TEMP/check.log"
+          { grep -E "^ *(not ok|✖)" "$log" || tail -n 4 "$log"; } |
+            sort -u | head -n 9 | sed "s/^ */::error::/"

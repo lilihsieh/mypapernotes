@@ -380,10 +380,12 @@ async function site(idb = memory(), { folder } = {}) {
       ["catalog", "records", "backup", "auto-backup"].map(src).join("\n") +
         `
         let db, views = 0;
-        const $ = (name) => (name === "#backupStatus" ? line : null),
+        const $ = (name) =>
+            name === "#backupStatus" ? line : name === ".profile-btn" ? { classList: { toggle() {} } } : null,
           E = (x) => x, I = (name) => "[" + name + "]", B = (icon, text) => "<" + text + ">",
           toast = (text) => messages.push(text), location = { hostname: "localhost" },
-          Shelf = { isHome: () => true }, LibraryTools = { view: () => views++ },
+          Shelf = { isHome: () => true, contents: () => ({ papers: [1] }) },
+          LibraryTools = { view: () => views++ }, d = {}, Drive = {},
           readPreference = () => null;
         function queueMicrotask() {}
         return {
@@ -393,7 +395,10 @@ async function site(idb = memory(), { folder } = {}) {
           get views() { return views; },
         };`,
     )(
-      { showDirectoryPicker: folder && (async () => folder) },
+      {
+        showDirectoryPicker: folder && (async () => folder),
+        addEventListener() {},
+      },
       {
         language: "zh-TW",
         vendor: "Apple",

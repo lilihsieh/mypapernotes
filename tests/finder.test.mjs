@@ -99,14 +99,28 @@ async function library({ idb = memory(), preferences = new Map() } = {}) {
       $: () => ({ replaceChildren() {}, isConnected: true }),
       d: { open: true, close() {} },
       art: { replaceChildren() {} },
-      modal() {},
+      modal: (title, text) => (seen.window = title + "\n" + text),
       toast: (text) => seen.toasts.push(text),
       localTask: () => ({ step() {}, stop() {}, done() {} }),
       indexedDB: idb,
       readPreference: (key) => preferences.get(key) ?? null,
       savePreference: (key, value) => preferences.set(key, value),
-      PaperFile: { close() {} },
+      // A PDF is only its text here.
+      PaperFile: {
+        close() {},
+        load: (file) => ({
+          promise: (async () => ({
+            text: (await file.text()).split("\n").slice(1, -1).join("\n"),
+            numPages: 1,
+            getMetadata: async () => ({ info: {} }),
+            destroy: async () => {},
+          }))(),
+          incomplete: !!seen.incomplete,
+        }),
+      },
       PaperOutline: {
+        titleOf: (stored, { title }) => title || stored || "",
+        authorOf: (stored) => stored || "",
         version: 4,
         read: async (text) => ({
           parts: [["Page 1", text.text, ""]],
@@ -129,13 +143,6 @@ async function library({ idb = memory(), preferences = new Map() } = {}) {
       create: (key) => ({ key, kind: key.split(":")[0], picking: null }),
       redraw: ({ busy, picking }) => seen.drawn.push([!!busy, !!picking]),
       loadSeeds: () => seen.seeds++,
-      // A PDF is only its text here.
-      parse: async (file) => ({
-        text: (await file.text()).split("\n").slice(1, -1).join("\n"),
-        numPages: 1,
-        getMetadata: async () => ({ info: {} }),
-        destroy: async () => {},
-      }),
     };
   const api = await Function(
     ...Object.keys(names),
@@ -257,6 +264,16 @@ const eyes = published(
     "10.1/hands",
   ),
   text = (w) => w.title + "\n" + w.authors[0] + "\nThe first page of it.";
+test("A PDF is not stored with gaps in its text", async () => {
+  const l = await library();
+  l.seen.incomplete = true;
+  assert.equal(await l.import("Some signs of this paper"), undefined);
+  assert.match(l.seen.window, /download\.pdf · 有些文字的資料無法載入/);
+  assert.deepEqual(l.ids(), []);
+  // The connection is back.
+  l.seen.incomplete = false;
+  assert.ok(await l.import("All signs of this paper"));
+});
 test("Which work a PDF is belongs to the paper, and nothing of it is left after the paper is removed", async () => {
   const l = await library();
   l.know(eyes, hands);

@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 
 const src = (name) => readFileSync("public/" + name + ".js", "utf8");
 export const clientSource =
+  src("outline") +
+  "\n" +
   src("evidence") +
   "\n" +
   src("gemini").split(

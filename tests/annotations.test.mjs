@@ -8,9 +8,12 @@ const js = (file, name, scope = {}) =>
     ...Object.keys(scope),
     readFileSync("public/" + file + ".js", "utf8") + "\nreturn " + name,
   )(...Object.values(scope));
-const A = js("annotations", "Annotations");
 const P = js("outline", "PaperOutline");
-const Evidence = js("evidence", "Evidence", { Annotations: A });
+const A = js("annotations", "Annotations", { PaperOutline: P });
+const Evidence = js("evidence", "Evidence", {
+  Annotations: A,
+  PaperOutline: P,
+});
 
 const word = "doomscrolling";
 function fixture() {
@@ -206,4 +209,140 @@ test("Removing part of an underline keeps its outer edges, note and a crossing b
   assert.equal(paint(d).replace(/<[^>]*>/g, ""), d.parts[0][1]);
   assert.equal(d.notes[0].t, "想法");
   assert.equal(A.toggleFormat(d, [r], "other"), false);
+});
+
+test("Marks find their words again when a page gets the signs that it lacked", () => {
+  // Only some fonts of the file could be read before.
+  const before = "1 2008 VIX\n2 2009 VIX 3 \uf061 = 2",
+    now =
+      "1 波動 2008 年的 VIX 指標\n2 以及 2009 年的 VIX 指標 3 說明 α = 2 時的結果",
+    of = (t, from = 0) => {
+      const s = before.indexOf(t, from);
+      return { i: 0, layer: 1, s, e: s + t.length, t };
+    },
+    paper = {
+      parts: [["Page 1", now, ""]],
+      marks: [{ i: 0, t: "2009 VIX", ranges: [of("2009 VIX")] }],
+      notes: [
+        { i: 0, t: "a", quote: "2008 VIX", ranges: [of("2008 VIX")] },
+        { i: 0, t: "b", quote: "= 2", ranges: [of("= 2")] },
+        // The number of the first line, not the one in "2009".
+        { i: 0, t: "c", quote: "2 2009", ranges: [of("2 2009")] },
+        { i: 0, t: "d", quote: "\uf061", ranges: [of("\uf061")] },
+        { i: 0, t: "e", quote: "elsewhere", ranges: [{ ...of("3"), t: "?" }] },
+      ],
+      formats: [],
+    };
+  A.follow(paper, 0, before);
+  assert.equal(paper.marks[0].ranges[0].t, "2009 年的 VIX");
+  assert.deepEqual(
+    paper.notes.map((n) => n.ranges[0].t),
+    ["2008 年的 VIX", "= 2", "2 以及 2009", "說明 α", "?"],
+  );
+  for (const { ranges } of [...paper.marks, ...paper.notes.slice(0, 3)])
+    assert.ok(A.valid(paper, ranges[0]));
+  // Another text has nothing to do with the old one.
+  const other = {
+    parts: [["Page 1", "Something else.", ""]],
+    marks: [{ i: 0, t: "VIX", ranges: [of("VIX")] }],
+    notes: [],
+  };
+  A.follow(other, 0, before);
+  assert.deepEqual(other.marks[0].ranges, [of("VIX")]);
+});
+
+test("A mark over places that turn out to be far apart keeps its larger part", () => {
+  // Between "霆" and "20" a whole abstract could not be read.
+  const before = "701 20 李宥霆 20",
+    now =
+      "701 20 世紀晚期以降的中國論述 李宥霆 " +
+      "近年來各式各樣的論述也在學界發酵，觀點不一。".repeat(12) +
+      "本文檢視 20 世紀的變化。",
+    paper = {
+      parts: [["Page 1", now, ""]],
+      marks: [
+        {
+          i: 0,
+          t: before,
+          ranges: [{ i: 0, layer: 1, s: 0, e: before.length, t: before }],
+        },
+      ],
+      notes: [],
+    };
+  A.follow(paper, 0, before);
+  const [r] = paper.marks[0].ranges;
+  assert.equal(r.t, "701 20 世紀晚期以降的中國論述 李宥霆");
+  assert.equal(now.slice(r.s, r.e), r.t);
+});
+
+test("Marks stay with their words when wrong signs of a page become the right ones", () => {
+  const before =
+      "Rapha¨el and Ga¨ chter found r ¼ 0:61 (p < 0:001), with \u0000 1.5 to 2.0 points. Then b ¼ 7 was the last one.",
+    now =
+      "Raphaël and Gächter found r = 0.61 (p < 0.001), with − 1.5 to 2.0 points. Then b = 7 was the last one.",
+    of = (t, from = 0) => {
+      const s = before.indexOf(t, from);
+      assert.ok(s >= 0, t);
+      return { i: 0, layer: 1, s, e: s + t.length, t };
+    },
+    follow = (t, from) => {
+      const paper = {
+        parts: [["Page 1", now, ""]],
+        marks: [{ i: 0, t, ranges: [of(t, from)] }],
+        notes: [{ i: 0, t: "a note", quote: t, ranges: [of(t, from)] }],
+      };
+      A.follow(paper, 0, before);
+      const [r] = paper.marks[0].ranges;
+      assert.deepEqual(paper.notes[0].ranges, [r]);
+      if (A.valid(paper, r)) assert.equal(now.slice(r.s, r.e), r.t);
+      return r.t;
+    };
+  assert.equal(follow("Rapha¨el and"), "Raphaël and");
+  assert.equal(follow("Rapha¨el"), "Raphaël");
+  assert.equal(follow("Ga¨ chter found r ¼ 0:61"), "Gächter found r = 0.61");
+  assert.equal(follow("r ¼ 0:61"), "r = 0.61");
+  assert.equal(follow("0:61 (p"), "0.61 (p");
+  assert.equal(follow("0:001"), "0.001");
+  assert.equal(follow("with \u0000 1.5"), "with − 1.5");
+  // The signs at its ends are the ones that have changed.
+  assert.equal(follow("¼ 0:61"), "= 0.61");
+  assert.equal(follow("found r ¼"), "found r =");
+  assert.equal(follow("\u0000 1.5"), "− 1.5");
+  // Of two places that look alike it is the right one.
+  assert.equal(follow("¼ 7"), "= 7");
+  assert.equal(follow("Then b ¼ 7"), "Then b = 7");
+  // What did not change is where it was.
+  assert.equal(follow("the last one."), "the last one.");
+  assert.equal(follow("¼"), "=");
+  assert.equal(follow("\u0000"), "−");
+  // A page with other words is no other form of this one.
+  const other = {
+    parts: [
+      ["Page 1", "Completely different words stand here. ".repeat(80), ""],
+    ],
+    marks: [{ i: 0, t: "Rapha¨el", ranges: [of("Rapha¨el")] }],
+    notes: [],
+  };
+  A.follow(other, 0, before);
+  assert.deepEqual(other.marks[0].ranges, [of("Rapha¨el")]);
+});
+
+test("Marks on a long page find their places quickly", () => {
+  const words = Array.from(
+      { length: 1400 },
+      (_, n) => "word" + ((n * 7919) % 997),
+    ),
+    now = words.map((w, n) => (n % 40 ? w : w + " = " + n)).join(" "),
+    before = now.replace(/=/g, "¼"),
+    s = before.indexOf("¼ 1200") - 9,
+    range = { i: 0, layer: 1, s, e: s + 15, t: before.slice(s, s + 15) },
+    paper = {
+      parts: [["Page 1", now, ""]],
+      marks: [{ i: 0, t: range.t, ranges: [range] }],
+      notes: [],
+    },
+    start = performance.now();
+  A.follow(paper, 0, before);
+  assert.ok(performance.now() - start < 500);
+  assert.equal(paper.marks[0].ranges[0].t, "word393 = 1200");
 });

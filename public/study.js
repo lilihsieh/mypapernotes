@@ -439,6 +439,8 @@ const Study = (() => {
     Shelf.changed();
     return study;
   }
+  // Whether it is known which published work a paper is.
+  const known = (id) => !!Catalog.workOf(one(id)?.study);
   // A file name is not a title. A paper that was recognised has a real one.
   function named(paper) {
     const work = one(paper.id)?.study.work;
@@ -647,7 +649,8 @@ const Study = (() => {
   }
   async function copyQuote(n) {
     const paper = doc,
-      { t, i } = paper.insights.quotes[n],
+      { i } = paper.insights.quotes[n],
+      t = wording([paper.insights.quotes[n]]),
       work = one(paper.id)?.study.work,
       page = work ? printedPage(work, paper, i) : 0;
     try {
@@ -1335,6 +1338,7 @@ const Study = (() => {
     moreNotes,
     openHit,
     keepWork,
+    known,
     named,
     citation,
     references,

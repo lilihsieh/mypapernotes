@@ -26,6 +26,22 @@ const Evidence = (() => {
     /名詞|術語|定義|是什麼意思|definition|terminology/i,
     /結論|應用|啟示|怎麼用|implication|application/i,
   ];
+  // How papers in Chinese say it, for the sentences that are shown without Gemini.
+  const chinese = [
+    /研究目的|研究[問问][題题]|旨在|目的[為为在是]|本(?:研究|文|[論论]文)[^，。]{0,6}(?:探[討讨究]|[檢检][視视驗验]|考察|分析)/,
+    /研究方法|本(?:研究|文)[^，。]{0,2}(?:[採采]用?|使用|[運运]用|[透通][過过])|以[^，。]{2,30}[為为](?:研究)?(?:[對对]象|[樣样]本)|[問问]卷[調调]查|[訪访][談谈]法|[實实][驗验]法/,
+    /[結结]果(?:[顯显]示|[發发][現现]|表明|指出)|研究[發发][現现]|本文[發发][現现]/,
+    /研究限制|[侷局]限|(?:本研究|本文)[^。]{0,16}(?:限制|不足)|不足之[處处]/,
+    /受[試试訪访]者|[參参][與与]者|研究[對对]象|[樣样]本(?:[數数]|[為为]|共|量)|招募|回收[^。]{0,8}[問问]卷/,
+    /(?:自|依|因|[應应]|中介|控制|[調调][節节])[變变][項项數数量]|[測测衡]量/,
+    /(?:未[來来]|[後后][續续])的?(?:研究|可)|[進进]一步的?研究/,
+    /(?:[過过]去|以往|先前|[現现]有|既有|[國国][內内]外)的?(?:相[關关])?(?:研究|文[獻献])|[鮮鲜]少|然而/,
+    /[貢贡][獻献]|本(?:研究|文)[^，。]{0,2}(?:提出|[發发]展|建[構构立])|首次/,
+    /定[義义][為为]|[係是]指|指的是|[稱称]之?[為为]|所[謂谓]/,
+    /[綜综]上所述|[總总]而言之|[總总][結结]|[結结][論论][^。]{0,6}[：，]|本研究建[議议]|[啟启]示/,
+  ];
+  const cue = (field, words) =>
+    new RegExp(words.source + "|" + chinese[field].source, "i");
   const translations = [
     [/眨眼|眨動|閉眼/, "blink eyeblink"],
     [/注意/, "attention attentional"],
@@ -55,16 +71,14 @@ const Evidence = (() => {
   const terms = (q) =>
     [
       ...new Set(
-        (
+        PaperOutline.folded(
           q +
-          " " +
-          translations
-            .filter(([r]) => r.test(q))
-            .map((t) => t[1])
-            .join(" ")
-        )
-          .toLowerCase()
-          .match(/[a-z0-9]{3,}|[\u3400-\u9fff]{2,5}/gu) || [],
+            " " +
+            translations
+              .filter(([r]) => r.test(q))
+              .map((t) => t[1])
+              .join(" "),
+        ).match(/[a-z0-9]{3,}|[\u3400-\u9fff]{2,5}/gu) || [],
       ),
     ].filter((t) => !stop.has(t));
   function split(text, n = 390) {
@@ -89,13 +103,25 @@ const Evidence = (() => {
     return list;
   }
   // Keep offsets into the PDF for source links. Avoid treating a publication
-  // box next to a passage as evidence for the research card.
+  // box next to a passage as evidence for the research card. The lines at the
+  // edge of a page and the words in a drawing are no evidence either.
   function bodyRanges(paper, i, limit = Infinity) {
     const text = paper.parts[i][1],
+      {
+        publication = [],
+        pieces = [],
+        figures = [],
+      } = paper.layouts?.[i] || {},
+      beside = pieces.filter(
+        ({ k, f }) =>
+          k === "running" || (k === "label" && figures[f]?.k === "figure"),
+      ),
       ranges = [];
     const last = Math.min(limit, text.length);
     let at = 0;
-    for (const { s, e } of paper.layouts?.[i]?.publication || []) {
+    for (const { s, e } of [...publication, ...beside].sort(
+      (a, b) => a.s - b.s,
+    )) {
       if (s >= last) break;
       if (at < s) ranges.push({ s: at, t: text.slice(at, s) });
       at = Math.max(at, e);
@@ -107,7 +133,7 @@ const Evidence = (() => {
     const all = [];
     for (const [i, p] of paper.parts.entries()) {
       let text = p[1],
-        bib = text.search(
+        bib = PaperOutline.usual(text).search(
           /(?:^|\s)(?:references|bibliography|literature cited|參考文獻)\s+(?:\[\d|[1-9]\d?\.|[A-Z]\w+,)/i,
         );
       if (!paper.id && p[0] === "References") continue;
@@ -124,22 +150,23 @@ const Evidence = (() => {
     return all;
   }
   function pick(paper, { field = -1, q = "", current = 0, count = 3 } = {}) {
+    q = PaperOutline.usual(q);
     const chunks = passages(
         paper,
         /funding|financial support|contributions?|conflicts? of interest|acknowledg|licen[cs]e|contact|disclosure|orcid|editor|correspond|data availab|經費|資助|致謝|編輯|授權|利益衝突|聯絡|通訊作者|出版資訊/iu.test(
           q,
         ),
-      ),
+      ).map((c) => ({ ...c, lower: PaperOutline.folded(c.t) })),
       words = terms(q);
     const which =
       field >= 0 ? [field] : labels.flatMap((re, i) => (re.test(q) ? [i] : []));
     const freq = words.map((w) =>
-      chunks.reduce((a, c) => a + Number(c.t.toLowerCase().includes(w)), 0),
+      chunks.reduce((a, c) => a + Number(c.lower.includes(w)), 0),
     );
     let hits = chunks
       .map((c) => {
-        let lower = c.t.toLowerCase(),
-          heading = c.title + " " + c.t;
+        let { lower } = c,
+          heading = c.title + " " + lower;
         let sem = which.reduce(
           (s, i) => s + (cues[i].test(heading) ? 7 : 0),
           0,
@@ -214,12 +241,17 @@ const Evidence = (() => {
         continue;
       }
       const item = fits && r.block && paper.paragraphTranslations[r.block],
-        same = (block) => !!block && block.source === item.source,
-        own = item && blocks.get(item.owner ?? r.block),
-        alike = item ? [...blocks.values()].filter(same) : [],
-        block = item && same(own) ? own : alike.length === 1 ? alike[0] : null;
-      if (!block) exact = false;
-      for (const { i, s, text } of block?.spans || []) add({ i, s, t: text });
+        name = item && (item.owner ?? r.block),
+        same = (block) => ReadingFlow.alike(block?.source, item.source),
+        own = item && blocks.get(name),
+        alike = item && !same(own) ? [...blocks.values()].filter(same) : [own],
+        block = item && alike.length === 1 ? alike[0] : null,
+        // The paragraph as it was when it was translated.
+        before = item && { ...ReadingFlow.place(name), t: item.source };
+      if (block)
+        for (const { i, s, text } of block.spans) add({ i, s, t: text });
+      else if (Records.source(paper, before)) add(before);
+      else exact = false;
     }
     return { refs, exact };
   }
@@ -250,5 +282,5 @@ const Evidence = (() => {
       t: text.slice(s, Math.min(end, j + Math.min(t.length, 750) + 180)),
     };
   }
-  return { pick, split, origin, selection, bodyRanges };
+  return { pick, split, origin, selection, bodyRanges, cue };
 })();

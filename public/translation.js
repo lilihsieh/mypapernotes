@@ -46,6 +46,7 @@ const Translation = (() => {
     if (rest) chunks.push(rest);
     return chunks;
   }
+  const separator = (code) => (/^(zh-|ja$|th$)/.test(code) ? "" : " ");
   function prepare(
     source,
     prior,
@@ -53,7 +54,10 @@ const Translation = (() => {
     targetLanguage = defaultLanguage,
   ) {
     if (
-      prior?.source === source &&
+      prior &&
+      (paragraph
+        ? ReadingFlow.alike(prior.source, source)
+        : prior.source === source) &&
       (prior.targetLanguage ?? defaultLanguage) === targetLanguage
     )
       return prior;
@@ -139,10 +143,9 @@ const Translation = (() => {
       outputs.push(result.trim());
       checkpoint();
     }
-    const separator = /^(zh-|ja$|th$)/.test(targetLanguage) ? "" : " ";
-    return outputs.join(draft.paragraph ? separator : "\n\n");
+    return outputs.join(draft.paragraph ? separator(targetLanguage) : "\n\n");
   }
-  return { languages, defaultLanguage, language, prepare, run };
+  return { languages, defaultLanguage, language, separator, prepare, run };
 })();
 
 let translationLanguage = Translation.defaultLanguage;

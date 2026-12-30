@@ -99,6 +99,8 @@ const Shelf = (() => {
       const entry = doc && papers.find((p) => p.id === doc.id);
       if (entry && entry.rev !== doc.rev) Keeper.sync(doc);
     }
+    // Papers without any backup are mentioned above the list.
+    AutoBackup.draw();
     Study.fillBriefs();
   }
   function changed() {

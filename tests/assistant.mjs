@@ -116,7 +116,8 @@ export function desk(paper, { auto = "on", letters = [], answer } = {}) {
       src("flow"),
       `
       const $ = q => document.querySelector(q);
-      let home = false, raw = false, tab = 0, page = 0, size = 100, topic = "",
+      let home = false, raw = false, byPage = false, mode = 0, tab = 0, page = 0,
+        size = 100, topic = "",
         picked = [], anchor = 0, selected = "",
         rawPosition = null, pinnedHeading = null, flow = { blocks: new Map() };
       const typeSettings = { size: 100 }, area = $("#area"), art = $("#art"),
@@ -133,7 +134,7 @@ export function desk(paper, { auto = "on", letters = [], answer } = {}) {
         settingsAI = () => note.toasts.push("settings"),
         draw = () => note.drawn.push(raw ? "pdf" : "text"),
         visiblePosition = () => note.place,
-        restorePosition = where => note.moved.push(where),
+        restorePosition = where => note.moved.push(where), rest = () => {},
         extract = () => ["", -1], confirm = () => true, relation = () => "",
         inkChanged = async () => true,
         Notebook = { linkedDrafts: () => [] },
@@ -157,7 +158,9 @@ export function desk(paper, { auto = "on", letters = [], answer } = {}) {
       }
       function setTimeout() {}
       `,
+      between(app, "let inkPlaces = null;", "function legacyTranslation("),
       between(app, "const fields = [", "function "),
+      between(app, "// What was marked, in", "function relation()"),
       between(app, "function jump(", "function update() {"),
       assistant.replace(tool, "await ocrTool()"),
       `
@@ -177,6 +180,9 @@ export function desk(paper, { auto = "on", letters = [], answer } = {}) {
         about(text) { topic = text; },
         blocks(map) { flow = { blocks: map }; },
         layOut() { flow = ReadingFlow.build(doc); return [...flow.blocks.values()]; },
+        panel: key => paragraphPanel(key),
+        store: (key, text) => storeParagraph(flow.blocks.get(key), text, translationLanguage),
+        redo: redoParagraph,
         get tab() { return tab; },
         get raw() { return raw; },
         get doc() { return doc; },

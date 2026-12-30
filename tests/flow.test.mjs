@@ -183,6 +183,7 @@ test("The reader requests only the chosen paragraph and shares a single cached t
     "Gemini",
     "Annotations",
     "ReadingFlow",
+    "PaperOutline",
     'const toast=()=>{},readPreference=()=>null,I=()=>"",B=()=>"",E=x=>x,hidden=()=>false,save=()=>{},document={querySelectorAll:()=>[]},tab=1,d={open:false}; let raw=false,byPage=false,mode=1; const els={"#enableAI":{insertAdjacentHTML(){}}, "#results":{}};const $=id=>els[id];\n' +
       src("translation") +
       "\n" +
@@ -191,7 +192,7 @@ test("The reader requests only the chosen paragraph and shares a single cached t
       partial("let flow =", "function bookmark()") +
       partial("function results(q)", "function ref(i)") +
       "\nflow=ReadingFlow.build(doc);return {flow,show:toggleParagraph,html:pages=>{byPage=pages;return renderFlow()},search:q=>{results(q);return els['#results'].innerHTML}}",
-  )(doc, Gemini, A, F);
+  )(doc, Gemini, A, F, P);
   const key = reader.flow.pages[0].at(-1).key;
   await reader.show(key);
   assert.deepEqual(calls, ["We studied scrolling on phones."]);
@@ -405,7 +406,7 @@ test("A selection into the publication details at the end can be marked", () => 
 
 test("Research context leaves out publication notes and still links to the right PDF positions", () => {
   const Evidence = Function(
-    src("annotations") + src("evidence") + "\nreturn Evidence",
+    src("outline") + src("annotations") + src("evidence") + "\nreturn Evidence",
   )();
   const d = paper([
     "We asked readers\n" + publisherBox + "\nabout their reading habits.",

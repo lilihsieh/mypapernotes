@@ -101,6 +101,7 @@ export async function reader(idb = memory(), paper = samplePaper()) {
       src("versions"),
       src("keeper"),
       src("annotations"),
+      src("flow"),
       src("notes"),
       between(app, "const $ =", "document\n  .querySelectorAll"),
       between(
@@ -108,7 +109,8 @@ export async function reader(idb = memory(), paper = samplePaper()) {
         "// Tells whether the paper is stored",
         "async function startLibrary",
       ),
-      between(app, "function bookmark()", "// The names of pages are stored"),
+      between(app, "function bookmark()", "function bookmarks()"),
+      between(app, "// What was marked, in", "function relation()"),
       between(app, "function update() {", "area.onscroll ="),
       between(app, "function side(", "function updateProfileTitle"),
       between(app, "let picked =", "function readSelection"),

@@ -482,7 +482,7 @@ function aiSources(refs) {
               : ""),
           "aiJump(" + c.i + "," + c.s + "," + c.t.length + ")",
           "ref",
-          c.t.slice(0, 140),
+          wording([c]).slice(0, 140),
         ),
       )
       .join("") +
@@ -515,7 +515,7 @@ function aiJump(i, s, len) {
     }
   }
   const first = art.querySelector(".ai-match");
-  revealPublication(first);
+  openAround(first);
   if (first)
     area.scrollTop +=
       first.getBoundingClientRect().top - area.getBoundingClientRect().top - 80;
@@ -659,7 +659,7 @@ function quoteCard() {
       .map(
         ([q, n]) =>
           '<div class="card-quote"><blockquote>' +
-          E(q.t) +
+          E(wording([q])) +
           '</blockquote><div class="row ai-links">' +
           B(
             "book-open",
@@ -1007,7 +1007,7 @@ function drainTranslations() {
     translationQueue.delete(key);
     if (
       item.paper !== doc ||
-      flow.blocks.get(item.blockKey)?.source !== item.source
+      !ReadingFlow.alike(flow.blocks.get(item.blockKey)?.source, item.source)
     ) {
       updateTranslation(item.blockKey);
       continue;
@@ -1021,9 +1021,42 @@ function drainTranslations() {
     );
   }
 }
+// What is saved for a paragraph in the chosen language. It is looked up again
+// only when the text or one of the translations is another one.
+let savedNow = null;
+function savedTranslations(key) {
+  const all = doc.paragraphTranslations || {},
+    items = Object.values(all);
+  if (
+    savedNow?.blocks !== flow.blocks ||
+    savedNow.language !== translationLanguage ||
+    savedNow.items.length !== items.length ||
+    !items.every((item, n) => item === savedNow.items[n])
+  )
+    savedNow = {
+      blocks: flow.blocks,
+      language: translationLanguage,
+      items,
+      found: ReadingFlow.translations(
+        flow.blocks,
+        all,
+        (item) =>
+          Translation.language(item.targetLanguage) === translationLanguage,
+      ),
+    };
+  return (
+    savedNow.found.get(key) || {
+      names: [],
+      whole: false,
+      others: [],
+      earlier: [],
+    }
+  );
+}
 function translatedParagraph(block) {
-  const item = doc.paragraphTranslations?.[translationKey(block.key)];
-  return item?.source === block.source ? item.text : "";
+  return savedTranslations(block.key)
+    .names.map((name) => doc.paragraphTranslations[name].text)
+    .join(Translation.separator(translationLanguage));
 }
 function storeParagraph(block, text, targetLanguage) {
   const { i, source } = block,
@@ -1034,14 +1067,7 @@ function storeParagraph(block, text, targetLanguage) {
   if (old && old.text !== text) {
     // A new wording changes character offsets. Keep a tagged copy of the
     // previous text with its own anchors, including muted notes and formats.
-    const ranges = [
-      ...doc.marks,
-      ...doc.notes,
-      ...(doc.formats || []),
-      ...Notebook.linkedDrafts(),
-    ]
-      .flatMap((row) => row.ranges || [])
-      .filter((r) => r.block === key && r.layer === 2);
+    const ranges = rangesIn(key);
     if (ranges.length) {
       const archive = key + "_old" + history.length;
       all[archive] = {
@@ -1057,16 +1083,28 @@ function storeParagraph(block, text, targetLanguage) {
   }
   all[key] = { source, text, i, history, owner: block.key, targetLanguage };
 }
+// Highlights, notes and formats in a translation, and those being written.
+function rangesIn(name) {
+  return [
+    ...doc.marks,
+    ...doc.notes,
+    ...(doc.formats || []),
+    ...Notebook.linkedDrafts(),
+  ]
+    .flatMap((row) => row.ranges || [])
+    .filter((r) => r.block === name && r.layer === 2);
+}
 function paragraphPanel(key, pageIndex) {
   const block = flow.blocks.get(key);
   if (!block) return "";
   const storageKey = translationKey(key);
   const draft = doc.translationDrafts?.[storageKey];
-  const pending = draft?.source === block.source;
+  const pending = ReadingFlow.alike(draft?.source, block.source);
   const queued = translationQueue.has(storageKey);
-  const text = translatedParagraph(block);
+  const { names, whole, others, earlier } = savedTranslations(key);
+  const text = names.length > 0;
   const expanded =
-    !!text &&
+    text &&
     (mode === 0 ? !foldedTranslations.has(key) : openedTranslations.has(key));
   const here =
     !byPage ||
@@ -1111,27 +1149,44 @@ function paragraphPanel(key, pageIndex) {
       : "";
   let body = waiting ? "" : button;
   if (open) {
-    body += translatedText(block.i, text, storageKey, key);
-    const archive = doc.paragraphTranslations[storageKey].history || [];
-    for (const oldKey of archive) {
-      const old = doc.paragraphTranslations[oldKey];
-      if (old)
-        body +=
-          '<details class="prior-translation" id="prior-' +
-          E(oldKey) +
-          '"><summary>' +
-          T("保有標記的先前譯文") +
-          "</summary>" +
-          translatedText(block.i, old.text, oldKey) +
-          "</details>";
-    }
+    const all = doc.paragraphTranslations;
+    // Highlights in a translation name the page that it was stored for.
+    const show = (name, voiceKey) => {
+      const { i, text } = all[name];
+      return translatedText(
+        Number.isInteger(i) && doc.parts[i] ? i : block.i,
+        text,
+        name,
+        voiceKey,
+      );
+    };
+    const prior = (label, names) =>
+      '<details class="prior-translation" id="prior-' +
+      E(names[0]) +
+      '"><summary>' +
+      label +
+      "</summary>" +
+      names.map((name) => show(name)).join("") +
+      "</details>";
+    body += names.map((name, n) => show(name, n ? undefined : key)).join("");
+    if (others.length) body += prior(T("先前的譯文"), others);
+    // Earlier wordings stay as long as the reader has marked something there.
+    for (const oldKey of [
+      ...earlier.filter((name) => rangesIn(name).length),
+      ...[...names, ...others, ...earlier].flatMap(
+        (name) => all[name].history || [],
+      ),
+    ])
+      if (all[oldKey]) body += prior(T("保有標記的先前譯文"), [oldKey]);
     if (!waiting)
       body += B(
         "languages",
-        T("重新翻譯"),
+        whole ? T("重新翻譯") : T("翻譯整段"),
         "redoParagraph('" + key + "')",
         "redo-translation",
-        T("重新翻成{0}", Translation.languages[translationLanguage]),
+        whole
+          ? T("重新翻成{0}", Translation.languages[translationLanguage])
+          : T("目前的譯文只有這一段的一部分"),
       );
   }
   return body + waiting;
@@ -1150,10 +1205,13 @@ function toggleParagraph(key, pageIndex) {
   if (byPage && pageIndex !== undefined) panelPage.set(key, pageIndex);
   if (
     translationQueue.has(translationKey(key)) ||
-    doc.translationDrafts?.[translationKey(key)]?.source === block.source
+    ReadingFlow.alike(
+      doc.translationDrafts?.[translationKey(key)]?.source,
+      block.source,
+    )
   )
     return updateTranslation(key);
-  if (!translatedParagraph(block)) return redoParagraph(key);
+  if (!savedTranslations(key).names.length) return redoParagraph(key);
   if (moved) {
     foldedTranslations.delete(key);
     openedTranslations.add(key);
@@ -1171,8 +1229,13 @@ function updateTranslation(target) {
     return;
   }
   const panels = document.querySelectorAll('[data-panel="' + target + '"]');
-  for (const el of panels)
+  for (const el of panels) {
+    const before = el.getBoundingClientRect();
     el.innerHTML = paragraphPanel(target, Number(el.dataset.piece));
+    // A translation that arrives further up does not move what is being read.
+    if (before.bottom < area.getBoundingClientRect().top)
+      keepReading(el.getBoundingClientRect().height - before.height);
+  }
   if (panels.length) syncSpeech();
 }
 function resumeTranslation(key) {
@@ -1214,7 +1277,7 @@ async function translateWithAI(i, selection, ranges, target, queuedLanguage) {
   return aiRoute(async () => {
     if (
       doc !== paper ||
-      (!isSelection && flow.blocks.get(key)?.source !== source)
+      (!isSelection && !ReadingFlow.alike(flow.blocks.get(key)?.source, source))
     )
       return;
     // The user can still change the language in the connection dialog.
@@ -1283,7 +1346,10 @@ async function translateWithAI(i, selection, ranges, target, queuedLanguage) {
         report,
       });
       verifyPaper(job);
-      if (!isSelection && flow.blocks.get(key)?.source !== source)
+      if (
+        !isSelection &&
+        !ReadingFlow.alike(flow.blocks.get(key)?.source, source)
+      )
         throw Error(T("段落已重新整理，請再選一次。"));
       delete drafts[storageKey];
       let notice = "";
