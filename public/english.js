@@ -808,6 +808,8 @@ const englishText = {
     "Gemini did not accept this request. Make sure that the project can use the free plan, or select less text.",
   "已達 Gemini 用量或速度限制。已暫停自動分析，不會切換付費方案。請查詢 Google AI Studio 的使用量，稍後再手動重試。":
     "You have reached the usage or speed limit of Gemini. Automatic analysis is paused, and you are not moved to a paid plan. Check your usage in Google AI Studio and try again later.",
+  "今天的 Gemini 免費次數用完了，大約 {0} 會重新計算。已暫停自動分析，不會切換付費方案。":
+    "You have used all free Gemini requests for today. The count starts again at about {0}. Automatic analysis is paused, and you are not moved to a paid plan.",
   "Gemini 沒有提供這次的回答，請核對原文。":
     "Gemini gave no answer this time. Check the original text.",
   "Gemini 未提供可核對的答案，原有資料已保留。":
@@ -822,6 +824,12 @@ const englishText = {
     "Google took too long to answer. Try again later.",
   "Google 的回應要求轉址。網站已停止請求，沒有轉送金鑰。":
     "Google pointed to another address. The site stopped the request and did not pass on the key.",
+  "Gemini 忙碌中，約 {0} 秒後自動再試":
+    "Gemini is busy. Trying again in about {0} seconds",
+  "已達免費版的速度上限，約 {0} 秒後自動再試":
+    "The free version has reached its speed limit. Trying again in about {0} seconds",
+  "連不上 Google，約 {0} 秒後自動再試":
+    "Google cannot be reached. Trying again in about {0} seconds",
   "Gemini 服務目前忙碌，請稍後重試。原本的連線仍有效。":
     "Gemini is busy right now. Try again later. You are still connected.",
   "Google 服務發生錯誤，請稍後再試。無須重新連接。":
@@ -1200,15 +1208,20 @@ const englishText = {
     "Sends the title and abstract at the start of each paper to Google",
   "正在寫…": "Writing…",
   "AI 寫摘要": "Write with AI",
-  不再顯示: "Do not show again",
   不再顯示這則提示: "Do not show this hint again",
   "之後可以按論文的「⋯」→「一句話摘要」":
     "You can still choose “⋯” → “One-sentence summary” next to a paper",
-  寫一句話摘要: "Writing summaries",
   "寫一句話摘要 · {0} / {1}": "Writing summaries · {0} / {1}",
   "已寫好 {0} 篇摘要": "{0:summary|summaries} written",
-  "讀不到這些論文的文字。請先打開論文，再辨識掃描頁。":
-    "The text of these papers cannot be read. Open them and recognize the scanned pages first.",
+  "還有 {0} 篇論文沒有一句話摘要。{1}":
+    "{0:paper still has|papers still have} no one-sentence summary. {1}",
+  接著寫: "Continue",
+  "「{0}」": "“{0}”",
+  "「{0}」等 {1} 篇論文": "“{0}” and others ({1} papers)",
+  "讀不到{0}的文字，請先打開論文，再辨識掃描頁。":
+    "There is no readable text in {0}. Open the paper and recognize the scanned pages first.",
+  "Gemini 沒有寫出{0}的摘要。可以按論文的「⋯」→「一句話摘要」自己寫。":
+    "Gemini did not write a summary of {0}. You can write it yourself: “⋯” → “One-sentence summary”.",
   "無法寫摘要，請稍後再試。": "Could not write the summaries. Try again later.",
   "這篇論文在說什麼？": "What does this paper say?",
   "用一句話寫下這篇論文在研究什麼、發現了什麼…":
@@ -1284,6 +1297,8 @@ const englishText = {
   "正在整理 {0} / {1}": "Filling in {0} / {1}",
   "無法整理，請稍後再試。": "Could not fill in the table. Try again later.",
   "已整理 {0} 篇": "Filled in {0:paper|papers}",
+  "Gemini 沒有整理出{0}。可以再試一次，或自己填寫。":
+    "Gemini could not fill in {0}. Try again, or fill it in yourself.",
   "（第 {0} 頁）": " (p. {0})",
   作者與年份: "Authors and year",
   "已複製表格，可以貼到 Word 或 Google 文件":

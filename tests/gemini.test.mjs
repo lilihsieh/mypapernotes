@@ -357,6 +357,51 @@ test("The reader distinguishes user actions from network and provider failures w
   assert.deepEqual(await network.json(), { error: "NETWORK" });
 });
 
+test("A limit per minute says how long to wait, and the one per day is something else", async () => {
+  const over = (quotaId) => ({ violations: [{ quotaId, quotaValue: "15" }] }),
+    retry = (retryDelay) => ({ retryDelay }),
+    minute = over("GenerateRequestsPerMinutePerProjectPerModel-FreeTier"),
+    day = over("GenerateRequestsPerDayPerProjectPerModel-FreeTier"),
+    quota = (limit) =>
+      "Quota exceeded for metric: free_tier_requests, limit: " +
+      limit +
+      ", model: gemini-3.5-flash-lite";
+  for (const [error, answer] of [
+    [{ details: [minute, retry("31.2s")] }, { error: "QUOTA", wait: 32 }],
+    [{ message: quota(20), details: [minute] }, { error: "QUOTA" }],
+    [
+      { message: quota(20) + "\nPlease retry in 12.4s." },
+      { error: "QUOTA", wait: 13 },
+    ],
+    // Google names a short time here as well, but that is not true.
+    [{ details: [day, retry("42s")] }, { error: "QUOTA_DAY" }],
+    [{ details: [minute, day] }, { error: "QUOTA_DAY" }],
+    [{ details: [retry("28800s")] }, { error: "QUOTA_DAY" }],
+    [{ code: "quota_exceeded" }, { error: "QUOTA_DAY" }],
+    [
+      { details: [{ violations: [{ description: "Your daily limit" }] }] },
+      { error: "QUOTA_DAY" },
+    ],
+    [
+      { details: [{ description: "50 requests per day" }] },
+      { error: "QUOTA_DAY" },
+    ],
+    // Nothing is free here, so that waiting is of no use.
+    [{ message: quota(0) }, { error: "FREE_UNAVAILABLE" }],
+    // Some answers explain nothing, and none may break the page.
+    [{ message: "Resource has been exhausted." }, { error: "QUOTA" }],
+    [
+      { details: [null, { violations: "x" }, retry("soon"), retry("1.2.3s")] },
+      { error: "QUOTA" },
+    ],
+  ]) {
+    const response = await serveGemini(request(login), "owner", secret, () =>
+      Response.json({ error }, { status: 429 }),
+    );
+    assert.deepEqual(await response.json(), answer, JSON.stringify(error));
+  }
+});
+
 test("The connection form rejects masked keys locally, handles login redirects and only shows known errors", async () => {
   let calls = 0;
   const client = Function(
@@ -466,6 +511,7 @@ test("A broken or blocked stream never replaces the old research card", async ()
     [sse("", "SAFETY"), "BLOCKED"],
     [asCardEvents()[0], "FORMAT"],
     ['data: {"error":{"code":429,"message":"private content"}}\n\n', "QUOTA"],
+    ['data: {"error":{"code":429,"message":"50 per day"}}\n\n', "QUOTA_DAY"],
   ]) {
     const response = await serveGemini(
       request(ssePayload(await session())),
@@ -552,6 +598,139 @@ test("The research client recovers when the retry succeeds and reports real fiel
   assert.deepEqual(states, ["waiting", "retrying", "retry", 1, 2, 3, 4, 5, 6]);
   assert.equal(fields[6].refs.length, 1);
   assert.equal(fields[6].text, "答案 } 6");
+});
+
+// Answers one request after the other with these codes, then with a sentence.
+// Pauses are not waited for, only noted in seconds.
+async function busyClient(...codes) {
+  const seen = { calls: 0, pauses: [], said: [] },
+    client = Function(
+      "fetch",
+      "sessionStorage",
+      "setTimeout",
+      clientSource,
+    )(
+      async (path, opt) => {
+        const body = JSON.parse(opt.body);
+        if (body.action === "connect")
+          return serveGemini(request(body), "owner", secret, verify);
+        const problem = codes[Math.min(seen.calls++, codes.length - 1)];
+        if (problem) return Response.json(problem, { status: 503 });
+        return Response.json({ briefs: ["一句話"] });
+      },
+      null,
+      (go, ms) => {
+        // The connection itself ends after hours.
+        if (ms > 1e6) return 0;
+        seen.pauses.push(ms / 1000);
+        return setTimeout(go, 0);
+      },
+    ),
+    stop = new AbortController();
+  await client.connect(key, true, stop.signal);
+  return Object.assign(seen, {
+    client,
+    stop,
+    brief: (waiting = (text) => seen.said.push(text)) =>
+      client.brief([paperCase], stop.signal, waiting),
+  });
+}
+const code = (error, wait) => ({ error, ...(wait && { wait }) });
+test("Work on many papers waits longer each time Google is busy, and tells the reader", async () => {
+  const busy = await busyClient(
+    code("BUSY"),
+    code("TIMEOUT"),
+    code("NETWORK"),
+    null,
+  );
+  assert.deepEqual(await busy.brief(), ["一句話"]);
+  assert.equal(busy.calls, 4);
+  assert.deepEqual(busy.said, [
+    "Gemini 忙碌中，約 5 秒後自動再試",
+    "",
+    "Gemini 忙碌中，約 15 秒後自動再試",
+    "",
+    "連不上 Google，約 30 秒後自動再試",
+    "",
+  ]);
+  for (const [n, least] of [5, 15, 30].entries())
+    assert.ok(
+      busy.pauses[n] >= least && busy.pauses[n] <= least * 1.25,
+      busy.pauses[n] + " seconds",
+    );
+  // As long as Google asks for, when that is longer.
+  const limit = await busyClient(code("QUOTA", 31), code("QUOTA", 2), null);
+  await limit.brief();
+  assert.deepEqual(limit.said.filter(Boolean), [
+    "已達免費版的速度上限，約 31 秒後自動再試",
+    "已達免費版的速度上限，約 15 秒後自動再試",
+  ]);
+  assert.ok(limit.pauses[0] >= 31);
+  assert.equal(limit.client.paused(), false, "it went well in the end");
+});
+test("The waiting has an end, and there is none for what will not pass by itself", async () => {
+  for (const [name, calls] of [
+    ["BUSY", 5],
+    ["QUOTA", 5],
+    ["TIMEOUT", 3],
+    ["QUOTA_DAY", 1],
+    ["FREE_UNAVAILABLE", 1],
+    ["KEY", 1],
+    ["BLOCKED", 1],
+    ["FORMAT", 1],
+  ]) {
+    const seen = await busyClient(code(name));
+    await assert.rejects(seen.brief(), (e) => e.code === name);
+    assert.equal(seen.calls, calls, name);
+    // Everything else asks once, as before.
+    const single = await busyClient(code(name));
+    await assert.rejects(
+      single.client.brief([paperCase], single.stop.signal),
+      (e) => e.code === name,
+    );
+    assert.equal(single.calls, 1, name);
+  }
+  // A card is not asked for twice in every turn.
+  const card = await busyClient(code("BUSY"));
+  await assert.rejects(
+    card.client.research(
+      paperCase,
+      [0],
+      card.stop.signal,
+      () => {},
+      (text) => card.said.push(text),
+    ),
+    (e) => e.code === "BUSY",
+  );
+  assert.equal(card.calls, 5);
+});
+test("The reader can stop while the page is waiting", async () => {
+  const seen = await busyClient(code("BUSY"));
+  await assert.rejects(
+    seen.brief(() => seen.stop.abort()),
+    { name: "AbortError" },
+  );
+  assert.equal(seen.calls, 1);
+});
+test("When the free requests of a day are used up, the message says when they start again", async (t) => {
+  // In winter and in summer, always at midnight in California.
+  for (const [now, next] of [
+    ["2026-12-30T17:09:26Z", "2026-12-31T08:00:00Z"],
+    ["2027-07-01T06:30:00Z", "2027-07-01T07:00:00Z"],
+  ]) {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.parse(now) });
+    const seen = await busyClient(code("QUOTA_DAY"));
+    const error = await seen.brief().catch((e) => e),
+      time = new Date(next).toLocaleString("zh-TW", {
+        month: "numeric",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    assert.ok(error.message.includes("大約 " + time + " 會"), error.message);
+    assert.equal(seen.client.paused(), true, "nothing starts by itself now");
+    t.mock.timers.reset();
+  }
 });
 
 // The website has no server, so the reader runs the shared module in its own tab.
@@ -1036,20 +1215,27 @@ const paperLines = [
   "We recruited 24 participants for the main experiment.",
 ];
 async function reply(body, answer, look = () => {}) {
+  // The service takes every error in here for a broken connection.
+  let wrong;
   const response = await serveGemini(
     request({ session: await session(), excerpts: paperLines, ...body }),
     "owner",
     secret,
     (link, opt) => {
       const sent = JSON.parse(opt.body);
-      look({
-        instruction: sent.systemInstruction.parts[0].text,
-        payload: JSON.parse(sent.contents[0].parts[0].text),
-        config: sent.generationConfig,
-      });
+      try {
+        look({
+          instruction: sent.systemInstruction.parts[0].text,
+          payload: JSON.parse(sent.contents[0].parts[0].text),
+          config: sent.generationConfig,
+        });
+      } catch (error) {
+        wrong = error;
+      }
       return result(answer);
     },
   );
+  if (wrong) throw wrong;
   return { status: response.status, ...(await response.json()) };
 }
 test("A whole card brings a sentence about the paper and quotations that really are in it", async () => {
@@ -1133,6 +1319,10 @@ test("One request writes the sentences of up to twelve papers and never mixes th
     "第三篇",
   ]);
   assert.equal((await reply(many(12), answer)).status, 200);
+  // Thinking counts as a part of the answer, even for a single paper.
+  await reply(many(1), answer, ({ config }) =>
+    assert.ok(config.maxOutputTokens >= 1300, config.maxOutputTokens),
+  );
   assert.equal((await reply(many(13), answer)).status, 400);
 });
 test("The English version asks Gemini in English and gets English answers", async () => {

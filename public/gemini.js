@@ -7,6 +7,25 @@ const Gemini = (() => {
   const direct = location.hostname !== "127.0.0.1";
   // Answers come in the language of the site.
   const language = english ? "en" : "zh";
+  // Google counts the free requests per day in California.
+  function nextDay() {
+    const now = Date.now(),
+      clock = new Date(now)
+        .toLocaleTimeString("en-US", {
+          timeZone: "America/Los_Angeles",
+          hourCycle: "h23",
+        })
+        .match(/\d+/g),
+      [hours, minutes, seconds] = clock.map(Number);
+    return new Date(
+      now + 86400000 - ((hours * 60 + minutes) * 60 + seconds) * 1000,
+    ).toLocaleString(T.locale, {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
   const errors = {
     LOGIN: T("請重新開啟網站，再連接 Gemini。"),
     INPUT: T("請檢查輸入的文字或縮短選取範圍。"),
@@ -51,6 +70,12 @@ const Gemini = (() => {
     QUOTA: T(
       "已達 Gemini 用量或速度限制。已暫停自動分析，不會切換付費方案。請查詢 Google AI Studio 的使用量，稍後再手動重試。",
     ),
+    get QUOTA_DAY() {
+      return T(
+        "今天的 Gemini 免費次數用完了，大約 {0} 會重新計算。已暫停自動分析，不會切換付費方案。",
+        nextDay(),
+      );
+    },
     BLOCKED: T("Gemini 沒有提供這次的回答，請核對原文。"),
     FORMAT: T("Gemini 未提供可核對的答案，原有資料已保留。"),
     TRUNCATED: T("回答未完整產生，請縮短段落或分開提問。"),
@@ -185,11 +210,12 @@ const Gemini = (() => {
   });
   for (const name of ["pageshow", "visibilitychange"])
     globalThis.addEventListener?.(name, check);
-  function failure(code) {
+  function failure(code, wait = 0) {
     if (typeof code !== "string" || !Object.hasOwn(errors, code))
       code = "UPSTREAM";
     const e = new Error("[" + code + "] " + errors[code]);
     e.code = code;
+    e.wait = wait;
     return e;
   }
   async function readStream(response, progress, signal) {
@@ -320,8 +346,8 @@ const Gemini = (() => {
     if (!response.ok || result.error) {
       if (["LOGIN", "EXPIRED", "KEY"].includes(result.error))
         drop(data.session);
-      if (result.error === "QUOTA") pause(true);
-      throw failure(result.error);
+      if (["QUOTA", "QUOTA_DAY"].includes(result.error)) pause(true);
+      throw failure(result.error, result.wait);
     }
     if (paused && data.action !== "connect") pause(false);
     return result;
@@ -392,7 +418,10 @@ const Gemini = (() => {
       kept.push(p);
       length += p.t.length;
     }
-    if (!kept.length) throw Error(T("未取得可讀文字，請先辨識掃描頁。"));
+    if (!kept.length)
+      throw Object.assign(Error(T("未取得可讀文字，請先辨識掃描頁。")), {
+        code: "NO_TEXT",
+      });
     return kept;
   }
   function answer(row, refs) {
@@ -405,7 +434,7 @@ const Gemini = (() => {
       provider: "gemini",
     };
   }
-  function retryDelay(signal) {
+  function retryDelay(signal, ms = 1600) {
     return new Promise((resolve, reject) => {
       const stop = () => {
         clearTimeout(timer);
@@ -416,12 +445,53 @@ const Gemini = (() => {
           signal.removeEventListener("abort", stop);
           resolve();
         },
-        1600 + Math.random() * 400,
+        ms * (1 + Math.random() / 4),
       );
       signal.addEventListener("abort", stop, { once: true });
     });
   }
-  async function research(paper, keys, signal, progress) {
+  // Google wants longer and longer pauses between attempts. After the last one
+  // the limit per minute is over as well.
+  const pauses = [5, 15, 30, 60];
+  // Work on many papers does not end because Google is busy for a moment.
+  // "waiting" shows the reader what is going on, and gets "" before the next try.
+  async function patiently(ask, signal, waiting) {
+    for (let turn = 0; ; turn++) {
+      try {
+        return await ask();
+      } catch (error) {
+        const { code } = error,
+          // Each of these takes more than a minute before it fails.
+          most = code === "TIMEOUT" ? 2 : pauses.length;
+        if (
+          signal.aborted ||
+          turn >= most ||
+          ![
+            "BUSY",
+            "GOOGLE_SERVER",
+            "TIMEOUT",
+            "NETWORK",
+            "RESPONSE",
+            "QUOTA",
+          ].includes(code)
+        )
+          throw error;
+        const seconds = Math.max(pauses[turn], error.wait);
+        waiting(
+          code === "QUOTA"
+            ? T("已達免費版的速度上限，約 {0} 秒後自動再試", seconds)
+            : code === "NETWORK"
+              ? T("連不上 Google，約 {0} 秒後自動再試", seconds)
+              : T("Gemini 忙碌中，約 {0} 秒後自動再試", seconds),
+        );
+        await retryDelay(signal, seconds * 1000);
+        signal.throwIfAborted();
+        waiting("");
+      }
+    }
+  }
+  // With "waiting", the request belongs to work on many papers.
+  async function research(paper, keys, signal, progress, waiting) {
     const refs = examples(paper, keys);
     const data = {
       action: "card",
@@ -439,13 +509,15 @@ const Gemini = (() => {
       completed = n;
       progress?.(n, "reading");
     };
+    const ask = () => request(data, signal, tick);
     try {
       progress?.(0, "waiting");
-      result = await request(data, signal, tick);
+      result = await (waiting ? patiently(ask, signal, waiting) : ask());
     } catch (error) {
       // At most one retry before the first field. Never retry rejected credentials,
       // quota, invalid requests, or a cancellation. Stick with the selected model.
       if (
+        waiting ||
         !progress ||
         signal.aborted ||
         completed ||
@@ -456,7 +528,7 @@ const Gemini = (() => {
       await retryDelay(signal);
       signal.throwIfAborted();
       progress(0, "retry");
-      result = await request(data, signal, tick);
+      result = await ask();
     }
     signal.throwIfAborted();
     const card = Object.fromEntries(
@@ -498,13 +570,11 @@ const Gemini = (() => {
     return (title + text.slice(start, start + 1800)).trim();
   }
   // One request for up to twelve papers. Answers with a line for each of them.
-  async function brief(papers, signal) {
+  async function brief(papers, signal, waiting) {
     const excerpts = papers.map(opening);
     if (excerpts.some((t) => t.length < 40)) throw failure("INPUT");
-    const result = await request(
-      { action: "brief", language, excerpts },
-      signal,
-    );
+    const ask = () => request({ action: "brief", language, excerpts }, signal),
+      result = await (waiting ? patiently(ask, signal, waiting) : ask());
     signal.throwIfAborted();
     if (!Array.isArray(result.briefs)) throw failure("FORMAT");
     return papers.map((_, n) =>

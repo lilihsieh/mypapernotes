@@ -114,6 +114,14 @@ nav .is-read {
 .brief-hint > span {
   flex: 1;
 }
+.brief-hint .card-progress {
+  flex: 1;
+  margin: 0;
+  padding: 0 6px 4px 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
 #shelf .brief-hint .shelf-outline {
   flex: none;
   min-height: 38px;

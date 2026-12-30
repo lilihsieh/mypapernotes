@@ -78,8 +78,9 @@ const toastBox = $("#toast");
 function toast(s) {
   clearTimeout(timer);
   (d.open ? d : document.body).append(toastBox);
-  toastBox.textContent = s;
+  // Screen readers only read what changes in a box that is there.
   toastBox.hidden = false;
+  toastBox.textContent = s;
   timer = setTimeout(() => (toastBox.hidden = true), 3000);
 }
 d.addEventListener("close", () => document.body.append(toastBox));

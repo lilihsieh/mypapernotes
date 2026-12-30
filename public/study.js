@@ -121,8 +121,10 @@ const Study = (() => {
 
   // ---- One sentence about each paper
   const tried = new Set(),
-    unreadable = new Set();
-  let writing = false;
+    // Papers that got no sentence during this visit, and what was wrong.
+    without = new Map();
+  let writing = null,
+    problem = "";
   // Comes with the research card. What the reader wrote stays.
   function keepBrief(id, text, by = "ai") {
     if (!db || !text.trim()) return Promise.resolve();
@@ -161,8 +163,13 @@ const Study = (() => {
     if (found) Shelf.changed();
   }
   const briefOf = (id) => one(id)?.study.brief?.text || "";
+  // A paper that was changed since, by recognizing its pages, gets another try.
+  const reasonOf = (p) => {
+    const reason = without.get(p.id);
+    return reason?.rev === p.rev ? reason : undefined;
+  };
   const withoutBrief = () =>
-    list().filter((p) => !p.study.brief && !unreadable.has(p.id));
+    list().filter((p) => !p.study.brief && !reasonOf(p));
   function briefLine(p) {
     const { text, by } = p.study.brief || {};
     if (!text) return "";
@@ -178,81 +185,179 @@ const Study = (() => {
       "</button>"
     );
   }
+  // The second half of a double click must not stop what the first one began.
+  const begin = () =>
+    Object.assign(new AbortController(), { since: Date.now() });
+  const halt = (work) => Date.now() - work.since > 800 && work.abort();
+  // Something is wrong with this one paper, so the others still get their turn.
+  const onlyHere = ({ code }) =>
+    ["BLOCKED", "FORMAT", "TRUNCATED", "INPUT", "NO_TEXT"].includes(code);
+  const allOf = ([{ title = "" }, ...more]) => {
+    const name = title.length > 70 ? title.slice(0, 68).trim() + "…" : title;
+    return more.length
+      ? T("「{0}」等 {1} 篇論文", name, more.length + 1)
+      : T("「{0}」", name);
+  };
+  // The code in front of a message says nothing to somebody who looks at a list.
+  const plain = ({ message }, other) =>
+    T.known(message) ? message.replace(/^\[\w+\] /, "") : other;
+  // Which papers could not be done is said when nothing else is left to do.
+  function whoIsLeft() {
+    const left = list().filter(
+        (p) => !p.study.brief && reasonOf(p) && !reasonOf(p).told,
+      ),
+      scans = left.filter((p) => reasonOf(p).scan),
+      others = left.filter((p) => !reasonOf(p).scan);
+    return [
+      scans.length &&
+        T("讀不到{0}的文字，請先打開論文，再辨識掃描頁。", allOf(scans)),
+      others.length &&
+        T(
+          "Gemini 沒有寫出{0}的摘要。可以按論文的「⋯」→「一句話摘要」自己寫。",
+          allOf(others),
+        ),
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   function drawHint() {
     const box = $("#briefHint"),
-      papers = withoutBrief(),
-      off = readPreference("margin.briefHint") === "off";
-    box.hidden = !papers.length || (off && !writing);
-    if (box.hidden) return (box.innerHTML = "");
-    box.innerHTML =
-      I("sparkles") +
-      "<span>" +
-      (aiEnabled
-        ? T("{0} 篇論文還沒有一句話摘要", count(papers.length))
-        : T("連接 Gemini 後，每篇論文下面會有一句中文摘要")) +
-      '</span><button type="button" class="shelf-outline" data-do="briefs"' +
-      (writing ? " disabled" : "") +
-      ' title="' +
-      T("會把論文開頭的標題和摘要傳給 Google") +
-      '">' +
-      (writing ? T("正在寫…") : aiEnabled ? T("AI 寫摘要") : T("連接 Gemini")) +
-      '</button><button type="button" data-do="hideHint" title="' +
-      T("不再顯示") +
-      '" aria-label="' +
-      T("不再顯示這則提示") +
-      '">' +
-      I("x") +
-      "</button>";
+      focused = box.contains(document.activeElement);
+    if (writing) {
+      const meter = workMeter(writing.label, writing.value),
+        old = box.querySelector(".card-progress");
+      // The button stays the same one, so that no click on it gets lost.
+      if (old) old.outerHTML = meter;
+      else
+        box.innerHTML =
+          meter +
+          '<button type="button" class="shelf-outline" data-do="briefs">' +
+          T("停止") +
+          "</button>";
+      box.hidden = false;
+    } else {
+      const papers = withoutBrief().length;
+      // The next connection has nothing to do with what went wrong before.
+      if (!aiEnabled) problem = "";
+      const news = papers ? problem : whoIsLeft(),
+        close = news ? T("關閉") : T("不再顯示這則提示");
+      box.hidden =
+        !news && (!papers || readPreference("margin.briefHint") === "off");
+      if (box.hidden) return (box.innerHTML = "");
+      box.innerHTML =
+        I("sparkles") +
+        "<span>" +
+        (!papers
+          ? E(news)
+          : !aiEnabled
+            ? T("連接 Gemini 後，每篇論文下面會有一句中文摘要")
+            : news
+              ? T("還有 {0} 篇論文沒有一句話摘要。{1}", count(papers), E(news))
+              : T("{0} 篇論文還沒有一句話摘要", count(papers))) +
+        "</span>" +
+        (papers
+          ? '<button type="button" class="shelf-outline" data-do="briefs" title="' +
+            T("會把論文開頭的標題和摘要傳給 Google") +
+            '">' +
+            (!aiEnabled
+              ? T("連接 Gemini")
+              : news
+                ? T("接著寫")
+                : T("AI 寫摘要")) +
+            "</button>"
+          : "") +
+        '<button type="button" data-do="hideHint" title="' +
+        close +
+        '" aria-label="' +
+        close +
+        '">' +
+        I("x") +
+        "</button>";
+    }
+    if (focused) box.querySelector("button").focus({ preventScroll: true });
   }
   function hideHint() {
-    savePreference("margin.briefHint", "off");
+    const papers = withoutBrief().length;
+    // A message is closed first. The offer behind it stays.
+    if (papers && problem) problem = "";
+    else if (!papers) for (const reason of without.values()) reason.told = true;
+    else {
+      savePreference("margin.briefHint", "off");
+      toast(T("之後可以按論文的「⋯」→「一句話摘要」"));
+    }
     drawHint();
-    toast(T("之後可以按論文的「⋯」→「一句話摘要」"));
   }
-  async function writeBriefs(ids = withoutBrief().map((p) => p.id)) {
+  // One click is enough for all papers: a busy moment is waited for, and a paper
+  // that Gemini cannot do costs the others nothing.
+  async function writeBriefs() {
+    if (writing) return halt(writing);
     if (!aiEnabled) return settingsAI(() => writeBriefs());
-    if (writing || !ids.length) return;
-    writing = true;
-    drawHint();
-    const work = localTask("briefs", T("寫一句話摘要")),
-      written = [],
-      signal = new AbortController().signal;
-    let done = 0;
+    const ids = withoutBrief().map((p) => p.id),
+      total = ids.length,
+      left = new Set(ids),
+      alone = new Set(),
+      groups = [];
+    if (!total) return;
+    while (ids.length) groups.push(ids.splice(0, 6));
+    const { signal } = (writing = begin()),
+      show = (note) => {
+        const done = total - left.size;
+        writing.value = done / total;
+        writing.label = note
+          ? note + " · " + done + " / " + total
+          : T("寫一句話摘要 · {0} / {1}", done, total);
+        drawHint();
+      },
+      giveUp = (id, scan) => {
+        without.set(id, { scan, rev: one(id)?.rev });
+        left.delete(id);
+      };
+    let written = 0;
+    problem = "";
+    show();
     try {
-      while (ids.length) {
-        const group = ids.slice(0, 6);
-        ids = ids.slice(6);
-        const papers = (await Promise.all(group.map(stored))).filter(Boolean),
+      while (groups.length) {
+        const group = groups.shift(),
+          // Opening a paper in the meantime may have brought its sentence.
+          papers = (
+            await Promise.all(group.map((id) => !briefOf(id) && stored(id)))
+          ).filter(Boolean),
           readable = papers.filter((p) => Gemini.opening(p).length >= 40);
-        for (const p of papers) if (!readable.includes(p)) unreadable.add(p.id);
+        for (const id of group)
+          if (!papers.some((p) => p.id === id)) left.delete(id);
+        for (const p of papers) if (!readable.includes(p)) giveUp(p.id, true);
         const lines = readable.length
-          ? await Gemini.brief(readable, signal)
+          ? await Gemini.brief(readable, signal, show).catch((error) => {
+              if (!onlyHere(error)) throw error;
+              return [];
+            })
           : [];
-        for (const [n, p] of readable.entries()) {
-          if (!lines[n]) unreadable.add(p.id);
-          else if (await keepBrief(p.id, lines[n]).then(() => true))
-            written.push(p.id);
+        for (const [n, { id }] of readable.entries()) {
+          if (lines[n]) {
+            await keepBrief(id, lines[n]);
+            left.delete(id);
+            written++;
+          } else if (alone.has(id)) giveUp(id, false);
+          else {
+            // Asked about once more, without the others.
+            alone.add(id);
+            groups.push([id]);
+          }
         }
-        done += group.length;
-        work.step(
-          T("寫一句話摘要 · {0} / {1}", done, done + ids.length),
-          Math.min(0.99, done / (done + ids.length)),
-        );
+        show();
         if (Shelf.isHome()) await Shelf.refresh();
       }
-      if (written.length) work.done(T("已寫好 {0} 篇摘要", written.length));
-      else {
-        work.stop();
-        toast(T("讀不到這些論文的文字。請先打開論文，再辨識掃描頁。"));
-      }
+      if (written) toast(T("已寫好 {0} 篇摘要", written));
     } catch (error) {
-      work.stop();
-      toast(error.code ? error.message : T("無法寫摘要，請稍後再試。"));
+      if (!signal.aborted) {
+        // It stays above the list until the reader goes on or closes it.
+        problem = plain(error, T("無法寫摘要，請稍後再試。"));
+        toast(problem);
+      }
     } finally {
-      writing = false;
-      if (Shelf.isHome()) drawHint();
+      writing = null;
+      drawHint();
     }
-    return written;
   }
   function editBrief(id) {
     const p = one(id);
@@ -310,7 +415,10 @@ const Study = (() => {
         if (input.isConnected) input.value = text;
       } catch (error) {
         if (input.isConnected)
-          form.querySelector(".shelf-error").textContent = error.message;
+          form.querySelector(".shelf-error").textContent = plain(
+            error,
+            T("無法寫摘要，請稍後再試。"),
+          );
       }
       write.disabled = false;
       write.querySelector("span").textContent = T("AI 重寫");
@@ -1122,7 +1230,7 @@ const Study = (() => {
         case "page":
           return loadDoc(id, +b.dataset.page);
         case "fill":
-          return box.stop ? box.stop.abort() : fillCards(box, rows);
+          return box.stop ? halt(box.stop) : fillCards(box, rows);
         case "more": {
           const on = box.classList.toggle("show-more");
           savePreference("margin.tableMore", on ? "on" : "off");
@@ -1175,28 +1283,38 @@ const Study = (() => {
       return settingsAI(() => table(papers, true));
     }
     const papers = unread(rows),
-      stop = (box.stop = new AbortController());
+      stop = (box.stop = begin()),
+      failed = [];
     let done = 0,
       problem = "";
     try {
-      for (const row of papers) {
-        const place = T("正在整理 {0} / {1}", done + 1, papers.length),
-          report = (n) => {
+      for (const [n, row] of papers.entries()) {
+        const place = T("正在整理 {0} / {1}", n + 1, papers.length),
+          report = (more) => {
             if (box.isConnected && box.stop === stop)
               box.querySelector(".study-status").textContent =
-                place + (n ? " · " + n + " / " + fieldOrder.length : "");
+                place + (more ? " · " + more : "");
           };
         drawFill(box, rows, place);
         const read = await stored(row.p.id);
         stop.signal.throwIfAborted();
         if (!read) throw Error(T("這篇論文已經刪除。"));
-        const { card, brief, quotes } = await Gemini.research(
-          read,
-          [...fieldOrder].sort((a, b) => a - b),
-          stop.signal,
-          report,
-        );
-        const paper = await keepCard(row.p.id, card, quotes);
+        let found;
+        try {
+          found = await Gemini.research(
+            read,
+            [...fieldOrder].sort((a, b) => a - b),
+            stop.signal,
+            (n) => report(n && n + " / " + fieldOrder.length),
+            report,
+          );
+        } catch (error) {
+          if (!onlyHere(error)) throw error;
+          failed.push(row.p);
+          continue;
+        }
+        const { card, brief, quotes } = found,
+          paper = await keepCard(row.p.id, card, quotes);
         row.shown = shownOf(paper);
         await keepBrief(row.p.id, brief || fromCard(paper.insights));
         row.p = one(row.p.id) || row.p;
@@ -1208,13 +1326,25 @@ const Study = (() => {
       }
     } catch (error) {
       if (!stop.signal.aborted)
-        problem = T.known(error.message)
-          ? error.message
-          : T("無法整理，請稍後再試。");
+        problem = plain(error, T("無法整理，請稍後再試。"));
     }
     box.stop = null;
     if (!box.isConnected || !d.open) return;
-    drawFill(box, rows, problem || (done ? T("已整理 {0} 篇", done) : ""));
+    drawFill(
+      box,
+      rows,
+      problem ||
+        [
+          done && T("已整理 {0} 篇", done),
+          failed.length &&
+            T(
+              "Gemini 沒有整理出{0}。可以再試一次，或自己填寫。",
+              allOf(failed),
+            ),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+    );
   }
   async function keepCard(id, card, quotes) {
     // The paper that was read last is still open behind the home page.

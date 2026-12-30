@@ -207,12 +207,31 @@ function desk(count, { aiEnabled = false, delay = 1 } = {}) {
     read = [],
     windows = [],
     listeners = new Set(),
-    seen = { most: 0, running: 0, toasts: [], sent: [], missing: new Set() },
+    seen = {
+      most: 0,
+      running: 0,
+      toasts: [],
+      sent: [],
+      missing: new Set(),
+      said: [],
+      scans: new Set(),
+      kept: {},
+    },
     element = () => ({
       hidden: false,
+      set textContent(text) {
+        seen.said.push(text);
+      },
       querySelector: element,
       querySelectorAll: () => [],
     }),
+    // The row above the list that offers to write the sentences.
+    hint = {
+      hidden: true,
+      innerHTML: "",
+      contains: () => false,
+      querySelector: () => null,
+    },
     d = {
       open: false,
       box: null,
@@ -236,7 +255,10 @@ function desk(count, { aiEnabled = false, delay = 1 } = {}) {
       aiEnabled,
       fieldOrder: [0, 1],
       document: {},
-      $: () => null,
+      $: (name) => (name === "#briefHint" ? hint : null),
+      workMeter: (label) => "<p>" + label + "</p>",
+      savePreference() {},
+      settingsAI: (then) => (seen.connect = then),
       modal() {
         if (d.box) d.box.isConnected = false;
         d.box = {
@@ -283,11 +305,22 @@ function desk(count, { aiEnabled = false, delay = 1 } = {}) {
         folderName: () => "",
         isHome: () => true,
         changed() {},
+        async refresh() {},
       },
       Gemini: {
-        async research(from, keys, signal) {
+        opening: ({ id, parts }) => (seen.scans.has(id) ? "" : parts[0][1]),
+        async brief(papers, signal, waiting) {
+          const ids = papers.map((p) => p.id);
+          seen.sent.push(ids);
+          await later();
+          const answer = await seen.answer?.(ids, waiting, signal);
+          signal.throwIfAborted();
+          return answer || ids.map((id) => "Sentence " + id);
+        },
+        async research(from, keys, signal, progress, waiting) {
           seen.sent.push([from.id, from.parts[0][1].length]);
           await later();
+          await seen.answer?.(from.id, waiting);
           signal.throwIfAborted();
           return { card: {}, brief: "", quotes: [] };
         },
@@ -297,13 +330,20 @@ function desk(count, { aiEnabled = false, delay = 1 } = {}) {
         save: async (from) => ((seen.saved ??= []).push(from.id), true),
       },
     };
-  const { Study } = Function(
+  const { Study, Catalog } = Function(
     ...Object.keys(names),
     [src("catalog"), src("related"), src("study")].join("\n") +
-      "\nreturn { Study }",
+      "\nreturn { Study, Catalog }",
   )(...Object.values(names));
+  // The database is not a part of these tests.
+  Catalog.study = async (db, id, what) => {
+    const { study } = list.find((p) => p.id === id),
+      more = typeof what === "function" ? what(study) : what;
+    if (more?.brief) seen.kept[id] = more.brief.text;
+    return { study: { ...study, ...more } };
+  };
   const alive = (refs) => refs.filter((ref) => ref.deref()).length;
-  return { Study, list, read, windows, listeners, seen, d, alive };
+  return { Study, list, read, windows, listeners, seen, d, alive, hint };
 }
 
 test("The table reads a hundred papers one by one, and keeps only what it shows", async () => {
@@ -391,4 +431,147 @@ test("Filling in the table reads each paper again when its turn comes", async ()
   );
   assert.equal(seen.most, 1);
   assert.equal(alive(read), 0);
+});
+test("One paper that Gemini cannot do does not end the table, and a busy moment is shown", async () => {
+  const { Study, list, seen, d } = desk(4, { aiEnabled: true });
+  seen.answer = (id, waiting) => {
+    if (id === 1) waiting("Busy for 5 seconds");
+    if (id === 1) waiting("");
+    if (id === 2) throw problem("BLOCKED", "[BLOCKED] 沒有回答");
+  };
+  await Study.table(list, true);
+  await until(() => seen.saved?.length === 3 && seen.said.at(-1).length > 9);
+  assert.deepEqual(seen.saved, [1, 3, 4]);
+  assert.ok(seen.said.includes("正在整理 1 / 4 · Busy for 5 seconds"));
+  assert.ok(seen.said.includes("正在整理 3 / 4"));
+  assert.equal(
+    seen.said.at(-1),
+    "已整理 3 篇 · Gemini 沒有整理出「Paper 2」。可以再試一次，或自己填寫。",
+  );
+  d.close();
+  // The limit of the day does end it.
+  const over = desk(4, { aiEnabled: true });
+  over.seen.answer = (id) => {
+    if (id === 2) throw problem("QUOTA_DAY", "[QUOTA_DAY] 今天用完了");
+  };
+  await over.Study.table(over.list, true);
+  await until(() => over.seen.said.at(-1) === "今天用完了");
+  assert.equal(over.seen.sent.length, 2);
+  over.d.close();
+});
+
+// ---- One sentence about each paper, for all papers at once
+const problem = (code, text) => Object.assign(Error(text), { code });
+test("One click writes the sentences of all papers, six at a time", async () => {
+  const { Study, seen, hint } = desk(16, { aiEnabled: true });
+  Study.drawHint();
+  assert.match(hint.innerHTML, /16 篇論文還沒有一句話摘要/);
+  assert.match(hint.innerHTML, /AI 寫摘要/);
+  const done = Study.writeBriefs();
+  assert.match(hint.innerHTML, /寫一句話摘要 · 0 \/ 16.*停止/);
+  await done;
+  assert.deepEqual(
+    seen.sent.map((ids) => ids.length),
+    [6, 6, 4],
+  );
+  assert.equal(Object.keys(seen.kept).length, 16);
+  assert.equal(seen.kept[16], "Sentence 16");
+  assert.deepEqual(seen.toasts, ["已寫好 16 篇摘要"]);
+  assert.equal(hint.hidden, true, "nothing is left to offer");
+  // Without a connection, the work begins as soon as there is one.
+  const later = desk(2);
+  await later.Study.writeBriefs();
+  assert.equal(typeof later.seen.connect, "function");
+  assert.equal(later.seen.sent.length, 0);
+});
+test("A paper that Gemini cannot do costs the others nothing, and is named in the end", async () => {
+  const { Study, list, seen, hint } = desk(8, { aiEnabled: true });
+  list[1].title = "<b>" + "Long title ".repeat(9);
+  seen.scans.add(5).add(6);
+  seen.answer = (ids) => {
+    if (ids.includes(2)) throw problem("BLOCKED", "[BLOCKED] 沒有回答");
+    // An answer without a line for one paper, once.
+    if (ids.length === 2) return ["", "Sentence 8"];
+  };
+  await Study.writeBriefs();
+  assert.deepEqual(seen.sent, [[1, 2, 3, 4], [7, 8], [1], [2], [3], [4], [7]]);
+  assert.deepEqual(Object.keys(seen.kept), ["1", "3", "4", "7", "8"]);
+  assert.deepEqual(seen.toasts, ["已寫好 5 篇摘要"]);
+  assert.match(hint.innerHTML, /讀不到「Paper 5」等 2 篇論文的文字/);
+  assert.match(hint.innerHTML, /沒有寫出「&#60;b&#62;Long title .{40,60}…」的/);
+  assert.doesNotMatch(hint.innerHTML, /<b>|data-do="briefs"/);
+  // The papers are not offered again until something about them has changed.
+  await Study.writeBriefs();
+  assert.equal(seen.sent.length, 7);
+  Study.hideHint();
+  assert.equal(hint.hidden, true);
+  list[4].rev = "after recognizing its pages";
+  seen.scans.clear();
+  Study.drawHint();
+  assert.match(hint.innerHTML, /1 篇論文還沒有一句話摘要/);
+  await Study.writeBriefs();
+  assert.deepEqual(seen.sent.at(-1), [5]);
+});
+test("What ended the work stays on the page, and the next click only does the rest", async () => {
+  const { Study, seen, hint } = desk(16, { aiEnabled: true });
+  seen.answer = (ids, waiting) => {
+    if (seen.sent.length !== 2) return;
+    waiting("Busy for 5 seconds");
+    assert.match(hint.innerHTML, /Busy for 5 seconds · 6 \/ 16.*停止/);
+    waiting("");
+    assert.match(hint.innerHTML, /寫一句話摘要 · 6 \/ 16/);
+    throw problem("QUOTA_DAY", "[QUOTA_DAY] 今天用完了");
+  };
+  await Study.writeBriefs();
+  assert.equal(Object.keys(seen.kept).length, 6);
+  assert.deepEqual(seen.toasts, ["今天用完了"]);
+  assert.match(
+    hint.innerHTML,
+    /還有 10 篇論文沒有一句話摘要。今天用完了.*接著寫.*關閉/,
+  );
+  // Closing the message leaves the offer.
+  Study.hideHint();
+  assert.match(hint.innerHTML, /10 篇論文還沒有一句話摘要.*AI 寫摘要/);
+  await Study.writeBriefs();
+  assert.deepEqual(
+    seen.sent.map((ids) => ids.length),
+    [6, 6, 6, 4],
+  );
+  assert.equal(Object.keys(seen.kept).length, 16);
+  // An error of the browser itself is not shown word for word.
+  const odd = desk(1, { aiEnabled: true });
+  odd.seen.answer = () => {
+    throw Error("undefined is not an object");
+  };
+  await odd.Study.writeBriefs();
+  assert.deepEqual(odd.seen.toasts, ["無法寫摘要，請稍後再試。"]);
+});
+test("The second click of a double click does not stop the work, and a later one does", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1e12 });
+  const { Study, seen, hint } = desk(16, { aiEnabled: true });
+  const answers = [];
+  seen.answer = () => new Promise((resolve) => answers.push(resolve));
+  const done = Study.writeBriefs();
+  t.mock.timers.tick(300);
+  Study.writeBriefs();
+  await until(() => answers.length === 1);
+  answers[0]();
+  await until(() => answers.length === 2);
+  assert.equal(Object.keys(seen.kept).length, 6);
+  t.mock.timers.tick(900);
+  Study.writeBriefs();
+  answers[1]();
+  await done;
+  assert.equal(seen.sent.length, 2, "nothing is sent any more");
+  assert.equal(Object.keys(seen.kept).length, 6);
+  assert.deepEqual(seen.toasts, [], "stopping is no error");
+  assert.match(hint.innerHTML, /10 篇論文還沒有一句話摘要.*AI 寫摘要/);
+});
+test("A paper that got its sentence in the meantime is not asked about", async () => {
+  const { Study, list, seen } = desk(8, { aiEnabled: true });
+  seen.answer = () => {
+    list[6].study.brief = { text: "From its card", by: "ai" };
+  };
+  await Study.writeBriefs();
+  assert.deepEqual(seen.sent, [[1, 2, 3, 4, 5, 6], [8]]);
 });

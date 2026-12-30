@@ -224,7 +224,8 @@ function build(b) {
       // Every passage is the beginning of another paper.
       if (b.excerpts.length > 12) return null;
       schema = briefs;
-      budget = 200 + 200 * b.excerpts.length;
+      // What the model thinks before it answers counts as well.
+      budget = 1000 + 300 * b.excerpts.length;
       command = words.briefs.join(words.brief);
     } else if (task === "ask") {
       if (!text(b.question, 2200)) return null;
@@ -301,6 +302,22 @@ function checked(data, body) {
       .filter(Boolean);
   return card;
 }
+// The free service counts requests per minute and per day. Google usually says
+// which of them is used up, and how many seconds a new request has to wait. The
+// place where it says so has changed before, so all of the answer is searched.
+function limited(error) {
+  const cause = JSON.stringify(error) || "",
+    times = cause.matchAll(/(?:retry in |"retryDelay":")([\d.]+)s/g),
+    wait = Math.ceil(Math.max(0, ...[...times].map(([, s]) => +s || 0)));
+  if (/\blimit: 0(?![.\d])/.test(cause)) return fail(403, "FREE_UNAVAILABLE");
+  // The answer about the limit per day also names a short time to wait.
+  if (
+    /per[ _]?day|\bdaily (quota|limit)|"code":"quota_exceeded"/i.test(cause) ||
+    wait > 600
+  )
+    return fail(429, "QUOTA_DAY");
+  return reply(429, { error: "QUOTA", ...(wait && { wait }) });
+}
 // Map upstream errors to fixed codes. Never echo Google bodies, project IDs or key text.
 async function googleFailure(response) {
   let error;
@@ -348,7 +365,7 @@ async function googleFailure(response) {
     )
   )
     return fail(403, "API_DISABLED");
-  if (status === 429) return fail(429, "QUOTA");
+  if (status === 429) return limited(error);
   if (
     status === 402 ||
     /billing|prepay|payment required|spending cap/.test(reason)
